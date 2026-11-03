@@ -29,75 +29,39 @@ import {
 import { INITIAL_AFFIRMATIONS, SACRED_SHLOKAS } from './data/library';
 import { GRAND_STOTRAS } from './data/stotras';
 import { StotrasView } from './components/StotrasView';
-import { soundEngine } from './services/soundEngine';
+import { soundEngine, PlaybackState, ChantScript, SpeechLang, VoiceEngine } from './services/soundEngine';
+import { getCloudStatus } from './services/cloudVoice';
+import { buildAffirmationSegments, buildShlokaSegments, buildStotramSegments } from './services/chantBuilder';
+
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+}
 import { cryptoStorage } from './services/cryptoStorage';
 
-const CATEGORY_CANVAS_THEMES: Record<Category, {
-  light: string;
-  dark: string;
-  orb1: string;
-  orb2: string;
-}> = {
-  all: {
-    light: 'bg-[#FAF8F5]',
-    dark: 'bg-[#151413]',
-    orb1: 'bg-amber-100/25',
-    orb2: 'bg-stone-200/30',
-  },
-  beauty: {
-    light: 'bg-[#FAF6F6]',
-    dark: 'bg-[#161314]',
-    orb1: 'bg-rose-100/25',
-    orb2: 'bg-stone-200/20',
-  },
-  abundance: {
-    light: 'bg-[#FAF7F2]',
-    dark: 'bg-[#161412]',
-    orb1: 'bg-amber-100/30',
-    orb2: 'bg-stone-200/20',
-  },
-  peace: {
-    light: 'bg-[#F5F8F6]',
-    dark: 'bg-[#121614]',
-    orb1: 'bg-emerald-100/25',
-    orb2: 'bg-stone-200/20',
-  },
-  'self-love': {
-    light: 'bg-[#FAF6F7]',
-    dark: 'bg-[#161315]',
-    orb1: 'bg-rose-100/25',
-    orb2: 'bg-stone-200/20',
-  },
-  health: {
-    light: 'bg-[#F4F7F5]',
-    dark: 'bg-[#121614]',
-    orb1: 'bg-emerald-100/25',
-    orb2: 'bg-stone-200/20',
-  },
-  morning: {
-    light: 'bg-[#FAF7F3]',
-    dark: 'bg-[#161412]',
-    orb1: 'bg-amber-100/25',
-    orb2: 'bg-stone-200/20',
-  },
-  manifestation: {
-    light: 'bg-[#F7F6FA]',
-    dark: 'bg-[#141318]',
-    orb1: 'bg-purple-100/20',
-    orb2: 'bg-stone-200/20',
-  },
-  gratitude: {
-    light: 'bg-[#F7F8F4]',
-    dark: 'bg-[#131512]',
-    orb1: 'bg-emerald-100/20',
-    orb2: 'bg-amber-100/20',
-  },
-  evening: {
-    light: 'bg-[#F5F6F8]',
-    dark: 'bg-[#131417]',
-    orb1: 'bg-indigo-100/20',
-    orb2: 'bg-stone-200/20',
-  },
+/** Soft coloured light that drifts behind the page, tinted by the chosen focus energy. */
+const CATEGORY_CANVAS_THEMES: Record<Category, { orb1: string; orb2: string; orb3: string }> = {
+  all: { orb1: 'bg-amber-300/40', orb2: 'bg-rose-300/35', orb3: 'bg-violet-200/40' },
+  beauty: { orb1: 'bg-pink-300/40', orb2: 'bg-rose-200/45', orb3: 'bg-amber-200/40' },
+  abundance: { orb1: 'bg-amber-300/45', orb2: 'bg-yellow-200/45', orb3: 'bg-orange-200/40' },
+  peace: { orb1: 'bg-teal-200/45', orb2: 'bg-sky-200/40', orb3: 'bg-emerald-200/40' },
+  'self-love': { orb1: 'bg-rose-300/40', orb2: 'bg-fuchsia-200/40', orb3: 'bg-pink-200/40' },
+  health: { orb1: 'bg-emerald-200/45', orb2: 'bg-lime-200/40', orb3: 'bg-teal-200/40' },
+  morning: { orb1: 'bg-orange-300/40', orb2: 'bg-amber-200/45', orb3: 'bg-rose-200/35' },
+  manifestation: { orb1: 'bg-violet-300/40', orb2: 'bg-fuchsia-200/40', orb3: 'bg-indigo-200/35' },
+  gratitude: { orb1: 'bg-lime-200/45', orb2: 'bg-amber-200/40', orb3: 'bg-emerald-200/40' },
+  evening: { orb1: 'bg-indigo-300/35', orb2: 'bg-violet-200/40', orb3: 'bg-rose-200/35' },
 };
 
 export default function App() {
@@ -108,7 +72,7 @@ export default function App() {
   // Dark Mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('prana_dark_mode_v1');
+      const stored = readStored('prana_dark_mode_v1');
       if (stored) return stored === 'dark';
       return window.matchMedia('(prefers-color-scheme: dark)').matches;
     }
@@ -121,7 +85,7 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('dark');
     }
-    localStorage.setItem('prana_dark_mode_v1', darkMode ? 'dark' : 'light');
+    writeStored('prana_dark_mode_v1', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
   // Data Collections
@@ -137,25 +101,75 @@ export default function App() {
   // Audio Playback & Voice Persona State
   const [currentTrack, setCurrentTrack] = useState<(Affirmation | Shloka | Stotram) | null>(null);
   const [trackType, setTrackType] = useState<'affirmation' | 'shloka' | 'stotram'>('affirmation');
-  const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('prana_voice_style_v1');
-      if (saved === 'female-soothing' || saved === 'vedic-chant' || saved === 'indian-authentic') {
-        return saved as VoiceStyle;
-      }
+  const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>(() =>
+    readStored('prana_voice_style_v1') === 'vedic-chant' ? 'vedic-chant' : 'female-soothing'
+  );
+  const [chantScript, setChantScript] = useState<ChantScript>(() =>
+    readStored('prana_chant_script_v1') === 'telugu' ? 'telugu' : 'sanskrit'
+  );
+  const [voiceOverrides, setVoiceOverrides] = useState<Partial<Record<SpeechLang, string | null>>>(() => {
+    try {
+      return JSON.parse(readStored('prana_voice_overrides_v1') || '{}');
+    } catch {
+      return {};
     }
-    return 'female-soothing';
   });
 
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>(() =>
+    readStored('prana_voice_engine_v1') === 'gemini' ? 'gemini' : 'device'
+  );
+  const [cloudVoiceOverrides, setCloudVoiceOverrides] = useState<Partial<Record<SpeechLang, string | null>>>(() => {
+    try {
+      return JSON.parse(readStored('prana_cloud_voices_v1') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  // Is Gemini configured on the server? (null = still checking)
+  const [cloudAvailable, setCloudAvailable] = useState<boolean | null>(null);
   useEffect(() => {
-    localStorage.setItem('prana_voice_style_v1', voiceStyle);
-  }, [voiceStyle]);
+    getCloudStatus().then(s => setCloudAvailable(s.enabled));
+  }, []);
+  const effectiveEngine: VoiceEngine = voiceEngine === 'gemini' && cloudAvailable ? 'gemini' : 'device';
 
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [ambientVolume, setAmbientVolume] = useState<number>(0.4);
+  useEffect(() => {
+    writeStored('prana_voice_engine_v1', voiceEngine);
+    writeStored('prana_cloud_voices_v1', JSON.stringify(cloudVoiceOverrides));
+  }, [voiceEngine, cloudVoiceOverrides]);
+
+  useEffect(() => {
+    writeStored('prana_voice_style_v1', voiceStyle);
+    writeStored('prana_chant_script_v1', chantScript);
+    writeStored('prana_voice_overrides_v1', JSON.stringify(voiceOverrides));
+  }, [voiceStyle, chantScript, voiceOverrides]);
+
+  const [ambientVolume, setAmbientVolume] = useState<number>(0.35);
   const [speechVolume, setSpeechVolume] = useState<number>(1.0);
-  const [speechRate, setSpeechRate] = useState<number>(0.88);
+  const [speechRate, setSpeechRate] = useState<number>(0.9);
   const [activeSoundscape, setActiveSoundscape] = useState<SoundscapeType>('om-drone');
+
+  // Single source of truth for what is playing comes from the sound engine
+  const [playback, setPlayback] = useState<PlaybackState>(() => soundEngine.getState());
+  useEffect(() => soundEngine.subscribe(setPlayback), []);
+  const isMainActive = playback.owner === 'main' && playback.status !== 'idle';
+  const isPlaying = isMainActive && playback.status === 'playing';
+  const isPaused = isMainActive && playback.status === 'paused';
+  const activeVerseIndex = isMainActive ? playback.meta?.verseIndex ?? null : null;
+
+  // Push settings into the engine; they apply live to the next spoken line
+  useEffect(() => {
+    soundEngine.configureVoice({
+      rate: speechRate,
+      volume: speechVolume,
+      style: voiceStyle,
+      voiceOverrides,
+      engine: effectiveEngine,
+      cloudVoiceOverrides,
+    });
+  }, [speechRate, speechVolume, voiceStyle, voiceOverrides, effectiveEngine, cloudVoiceOverrides]);
+  useEffect(() => {
+    soundEngine.configureAmbient(activeSoundscape, ambientVolume);
+  }, [activeSoundscape, ambientVolume]);
 
   // Japa Mala State (for Chants)
   const [currentRepetition, setCurrentRepetition] = useState<number>(1);
@@ -170,29 +184,23 @@ export default function App() {
   // Initialize data on mount
   useEffect(() => {
     const loadAllData = async () => {
-      // Favorites
       const storedFavorites = cryptoStorage.loadFavorites();
       setFavoriteIds(storedFavorites);
 
-      // Custom affirmations
       const custom = cryptoStorage.loadCustomAffirmations();
       if (custom.length > 0) {
         setAffirmations(prev => [...custom, ...prev]);
       }
 
-      // Reflections
       const loadedReflections = await cryptoStorage.loadReflections();
       setReflections(loadedReflections);
 
-      // Guided Journals
       const loadedJournals = await cryptoStorage.loadGuidedJournals();
       setGuidedJournals(loadedJournals);
 
-      // Cloud backup snapshots
       const snapshots = cryptoStorage.loadCloudBackups();
       setCloudSnapshots(snapshots);
 
-      // Default track
       setCurrentTrack(INITIAL_AFFIRMATIONS[0]);
     };
 
@@ -212,165 +220,118 @@ export default function App() {
     );
   }, [favoriteIds]);
 
-  // Handle Speech & Audio Playback
-  const playCurrentTrackAudio = useCallback((track: Affirmation | Shloka | Stotram, type: 'affirmation' | 'shloka' | 'stotram') => {
-    // 1. Start Ambient Soundscape if active
-    if (activeSoundscape !== 'none') {
-      soundEngine.startSoundscape(activeSoundscape, ambientVolume);
+  // In an affirmation flow the engine moves from one affirmation to the next;
+  // keep the player bar and the highlighted card in sync with it.
+  useEffect(() => {
+    const id = playback.owner === 'main' ? playback.meta?.trackId : undefined;
+    if (!id || id === currentTrack?.id) return;
+    const found = affirmations.find(a => a.id === id);
+    if (found) {
+      setCurrentTrack(found);
+      setTrackType('affirmation');
     }
+  }, [playback.owner, playback.meta?.trackId, currentTrack?.id, affirmations]);
 
-    // 2. Play using specialized soundEngine methods
+  const handleTrackComplete = useCallback((type: 'affirmation' | 'shloka' | 'stotram', id: string) => {
     if (type === 'affirmation') {
-      soundEngine.speakManifestation((track as Affirmation).text, {
-        rate: speechRate,
-        volume: speechVolume,
-        voiceStyle,
-        onStart: () => setIsPlaying(true),
-        onEnd: () => {
-          setIsPlaying(false);
-          setAffirmations(prev =>
-            prev.map(a => a.id === track.id ? { ...a, playCount: a.playCount + 1 } : a)
-          );
-        },
-        onError: () => setIsPlaying(false)
-      });
+      setAffirmations(prev => prev.map(a => (a.id === id ? { ...a, playCount: a.playCount + 1 } : a)));
     } else if (type === 'shloka') {
-      const sh = track as Shloka;
-      soundEngine.chantSacred({
-        title: sh.title,
-        chantText: sh.transliteration,
-        meaningText: sh.englishMeaning,
-        includeMeaning: true,
-        rate: speechRate,
-        volume: speechVolume,
-        voiceStyle,
-        onStart: () => setIsPlaying(true),
-        onEnd: () => {
-          setIsPlaying(false);
-          setShlokas(prev =>
-            prev.map(s => s.id === track.id ? { ...s, playCount: s.playCount + 1 } : s)
-          );
-        },
-        onError: () => setIsPlaying(false)
-      });
-    } else if (type === 'stotram') {
-      const st = track as Stotram;
-      const combinedChant = st.verses.map((v, i) => `Verse ${i + 1}. ${v.transliteration}`).join('\n\n');
-      soundEngine.chantSacred({
-        title: st.title,
-        chantText: combinedChant,
-        meaningText: st.englishMeaning || st.significance,
-        includeMeaning: false,
-        rate: speechRate,
-        volume: speechVolume,
-        voiceStyle,
-        onStart: () => setIsPlaying(true),
-        onEnd: () => {
-          setIsPlaying(false);
-          setStotras(prev =>
-            prev.map(item => item.id === track.id ? { ...item, playCount: item.playCount + 1 } : item)
-          );
-        },
-        onError: () => setIsPlaying(false)
-      });
+      setShlokas(prev => prev.map(s => (s.id === id ? { ...s, playCount: s.playCount + 1 } : s)));
+    } else {
+      setStotras(prev => prev.map(s => (s.id === id ? { ...s, playCount: s.playCount + 1 } : s)));
     }
-  }, [activeSoundscape, ambientVolume, speechRate, speechVolume, voiceStyle]);
+  }, []);
+
+  const startTrack = useCallback((
+    track: Affirmation | Shloka | Stotram,
+    type: 'affirmation' | 'shloka' | 'stotram',
+    opts: { verseIndex?: number; flow?: Affirmation[] } = {}
+  ) => {
+    if (type !== 'affirmation' && track.id !== currentTrack?.id) {
+      const target = type === 'shloka'
+        ? (track as Shloka).recommendedCount
+        : (track as Stotram).recommendedCount || (track as Stotram).recommendedRepetition || 3;
+      setTargetRepetitions(target);
+      setCurrentRepetition(1);
+    }
+    setCurrentTrack(track);
+    setTrackType(type);
+
+    const segments = type === 'affirmation'
+      ? buildAffirmationSegments(opts.flow && opts.flow.length ? opts.flow : [track as Affirmation])
+      : type === 'shloka'
+        ? buildShlokaSegments(track as Shloka, chantScript)
+        : buildStotramSegments(track as Stotram, chantScript, opts.verseIndex);
+
+    soundEngine.play(segments, {
+      owner: 'main',
+      withAmbient: true,
+      ringBell: type !== 'affirmation',
+      onTrackComplete: id => handleTrackComplete(type, id),
+    });
+  }, [chantScript, currentTrack?.id, handleTrackComplete, effectiveEngine]);
+
+  /** Tapping the item that is already playing pauses / resumes it instead of restarting. */
+  const isActiveTrack = useCallback(
+    (id: string) => isMainActive && currentTrack?.id === id,
+    [isMainActive, currentTrack?.id]
+  );
 
   const handlePlayAffirmation = useCallback((item: Affirmation) => {
-    setCurrentTrack(item);
-    setTrackType('affirmation');
-    setIsPlaying(true);
-    playCurrentTrackAudio(item, 'affirmation');
-  }, [playCurrentTrackAudio]);
+    if (isActiveTrack(item.id)) soundEngine.togglePause();
+    else startTrack(item, 'affirmation');
+  }, [isActiveTrack, startTrack]);
+
+  const handlePlayAffirmationFlow = useCallback((items: Affirmation[]) => {
+    if (items.length === 0) return;
+    startTrack(items[0], 'affirmation', { flow: items });
+  }, [startTrack]);
 
   const handlePlayShloka = useCallback((item: Shloka) => {
-    setCurrentTrack(item);
-    setTrackType('shloka');
-    setTargetRepetitions(item.recommendedCount);
-    setCurrentRepetition(1);
-    setIsPlaying(true);
-    playCurrentTrackAudio(item, 'shloka');
-  }, [playCurrentTrackAudio]);
+    if (isActiveTrack(item.id)) soundEngine.togglePause();
+    else startTrack(item, 'shloka');
+  }, [isActiveTrack, startTrack]);
 
   const handlePlayStotram = useCallback((item: Stotram, verseIndex?: number) => {
-    setCurrentTrack(item);
-    setTrackType('stotram');
-    setTargetRepetitions(item.recommendedCount || item.recommendedRepetition || 3);
-    setCurrentRepetition(1);
-    setIsPlaying(true);
-
-    if (activeSoundscape !== 'none') {
-      soundEngine.startSoundscape(activeSoundscape, ambientVolume);
-    }
-
-    const chantText = typeof verseIndex === 'number' && item.verses[verseIndex]
-      ? `${item.title}. Verse ${verseIndex + 1}. ${item.verses[verseIndex].transliteration}. Meaning: ${item.verses[verseIndex].englishMeaning}`
-      : `${item.title}. ${item.verses.map((v, i) => `Verse ${i + 1}. ${v.transliteration}`).join('. ')}`;
-
-    soundEngine.chantSacred({
-      title: item.title,
-      chantText,
-      rate: speechRate,
-      volume: speechVolume,
-      voiceStyle,
-      onStart: () => setIsPlaying(true),
-      onEnd: () => {
-        setIsPlaying(false);
-        setStotras(prev =>
-          prev.map(st => st.id === item.id ? { ...st, playCount: st.playCount + 1 } : st)
-        );
-      },
-      onError: () => setIsPlaying(false)
-    });
-  }, [activeSoundscape, ambientVolume, speechRate, speechVolume, voiceStyle]);
-
-  const handleTogglePlay = useCallback(() => {
-    if (!currentTrack) {
-      if (affirmations[0]) handlePlayAffirmation(affirmations[0]);
+    if (isActiveTrack(item.id)) {
+      if (typeof verseIndex === 'number' && verseIndex !== activeVerseIndex) {
+        // Jump within the running recitation
+        if (!soundEngine.seekToMeta(m => m?.verseIndex === verseIndex)) {
+          startTrack(item, 'stotram', { verseIndex });
+          return;
+        }
+        if (isPaused) soundEngine.resume();
+        return;
+      }
+      soundEngine.togglePause();
       return;
     }
+    startTrack(item, 'stotram', { verseIndex });
+  }, [activeVerseIndex, isActiveTrack, isPaused, startTrack]);
 
-    if (isPlaying) {
-      soundEngine.stopSpeech();
-      soundEngine.stopAmbient();
-      setIsPlaying(false);
-    } else {
-      setIsPlaying(true);
-      playCurrentTrackAudio(currentTrack, trackType);
+  const handleTogglePlay = useCallback(() => {
+    if (isMainActive) {
+      soundEngine.togglePause();
+      return;
     }
-  }, [currentTrack, isPlaying, affirmations, handlePlayAffirmation, playCurrentTrackAudio, trackType]);
+    const track = currentTrack ?? affirmations[0];
+    if (track) startTrack(track, currentTrack ? trackType : 'affirmation');
+  }, [affirmations, currentTrack, isMainActive, startTrack, trackType]);
 
-  const handleNextTrack = useCallback(() => {
-    if (trackType === 'affirmation') {
-      const idx = affirmations.findIndex(a => a.id === currentTrack?.id);
-      const next = affirmations[(idx + 1) % affirmations.length];
-      if (next) handlePlayAffirmation(next);
-    } else if (trackType === 'shloka') {
-      const idx = shlokas.findIndex(s => s.id === currentTrack?.id);
-      const next = shlokas[(idx + 1) % shlokas.length];
-      if (next) handlePlayShloka(next);
-    } else if (trackType === 'stotram') {
-      const idx = stotras.findIndex(s => s.id === currentTrack?.id);
-      const next = stotras[(idx + 1) % stotras.length];
-      if (next) handlePlayStotram(next);
-    }
-  }, [affirmations, currentTrack, handlePlayAffirmation, handlePlayShloka, handlePlayStotram, shlokas, stotras, trackType]);
+  const handleStop = useCallback(() => {
+    soundEngine.stop();
+  }, []);
 
-  const handlePrevTrack = useCallback(() => {
-    if (trackType === 'affirmation') {
-      const idx = affirmations.findIndex(a => a.id === currentTrack?.id);
-      const prev = affirmations[(idx - 1 + affirmations.length) % affirmations.length];
-      if (prev) handlePlayAffirmation(prev);
-    } else if (trackType === 'shloka') {
-      const idx = shlokas.findIndex(s => s.id === currentTrack?.id);
-      const prev = shlokas[(idx - 1 + shlokas.length) % shlokas.length];
-      if (prev) handlePlayShloka(prev);
-    } else if (trackType === 'stotram') {
-      const idx = stotras.findIndex(s => s.id === currentTrack?.id);
-      const prev = stotras[(idx - 1 + stotras.length) % stotras.length];
-      if (prev) handlePlayStotram(prev);
-    }
-  }, [affirmations, currentTrack, handlePlayAffirmation, handlePlayShloka, handlePlayStotram, shlokas, stotras, trackType]);
+  const stepTrack = useCallback((direction: 1 | -1) => {
+    const list: Array<Affirmation | Shloka | Stotram> =
+      trackType === 'affirmation' ? affirmations : trackType === 'shloka' ? shlokas : stotras;
+    if (list.length === 0) return;
+    const idx = list.findIndex(a => a.id === currentTrack?.id);
+    startTrack(list[(idx + direction + list.length) % list.length], trackType);
+  }, [affirmations, currentTrack?.id, shlokas, startTrack, stotras, trackType]);
+
+  const handleNextTrack = useCallback(() => stepTrack(1), [stepTrack]);
+  const handlePrevTrack = useCallback(() => stepTrack(-1), [stepTrack]);
 
   // Favorites Management
   const handleToggleFavorite = useCallback((id: string) => {
@@ -483,22 +444,24 @@ export default function App() {
 
   const handlePlayAllFavorites = useCallback(() => {
     if (favoriteAffirmations.length > 0) {
-      handlePlayAffirmation(favoriteAffirmations[0]);
+      handlePlayAffirmationFlow(favoriteAffirmations);
     } else if (favoriteStotras.length > 0) {
-      handlePlayStotram(favoriteStotras[0]);
+      startTrack(favoriteStotras[0], 'stotram');
     } else if (favoriteShlokas.length > 0) {
-      handlePlayShloka(favoriteShlokas[0]);
+      startTrack(favoriteShlokas[0], 'shloka');
     }
-  }, [favoriteAffirmations, favoriteStotras, favoriteShlokas, handlePlayAffirmation, handlePlayStotram, handlePlayShloka]);
+  }, [favoriteAffirmations, favoriteStotras, favoriteShlokas, handlePlayAffirmationFlow, startTrack]);
 
-  const currentTheme = CATEGORY_CANVAS_THEMES[activeCategory] || CATEGORY_CANVAS_THEMES.all;
-  const canvasBgClass = darkMode ? currentTheme.dark : currentTheme.light;
+  const currentTheme = CATEGORY_CANVAS_THEMES[activeTab === 'affirmations' ? activeCategory : 'all'] || CATEGORY_CANVAS_THEMES.all;
 
   return (
-    <div className={`min-h-screen ${canvasBgClass} text-stone-900 dark:text-stone-100 selection:bg-amber-200 dark:selection:bg-amber-900/60 transition-all duration-700 ease-in-out relative overflow-x-hidden`}>
-      {/* Dynamic Ambient Whisper Glow reacting to active affirmation category */}
-      <div className={`absolute top-[-80px] right-[-60px] w-[550px] h-[550px] rounded-full ${currentTheme.orb1} blur-3xl opacity-50 pointer-events-none transition-all duration-1000 ease-in-out z-0`} />
-      <div className={`absolute top-[35%] left-[-80px] w-[600px] h-[600px] rounded-full ${currentTheme.orb2} blur-3xl opacity-50 pointer-events-none transition-all duration-1000 ease-in-out z-0`} />
+    <div className="min-h-screen text-stone-900 dark:text-stone-100 selection:bg-amber-200 dark:selection:bg-amber-900/60 relative overflow-x-hidden">
+      {/* Drifting coloured glows reacting to the active focus energy */}
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <div className={`absolute -top-24 -right-20 w-[560px] h-[560px] rounded-full ${currentTheme.orb1} blur-3xl transition-colors duration-1000 dark:opacity-30`} />
+        <div className={`absolute top-[30%] -left-28 w-[620px] h-[620px] rounded-full ${currentTheme.orb2} blur-3xl transition-colors duration-1000 dark:opacity-30`} />
+        <div className={`absolute -bottom-40 right-[15%] w-[520px] h-[520px] rounded-full ${currentTheme.orb3} blur-3xl transition-colors duration-1000 dark:opacity-30`} />
+      </div>
 
       <div className="relative z-10">
         {/* Top Bar Navigation */}
@@ -522,7 +485,9 @@ export default function App() {
             setActiveCategory={setActiveCategory}
             currentTrackId={currentTrack?.id || null}
             isPlaying={isPlaying}
+            isPaused={isPaused}
             onPlayAffirmation={handlePlayAffirmation}
+            onPlayFlow={handlePlayAffirmationFlow}
             onToggleFavorite={handleToggleFavorite}
             onOpenCustomModal={() => setShowCustomModal(true)}
           />
@@ -533,6 +498,7 @@ export default function App() {
             shlokas={shlokas}
             currentTrackId={currentTrack?.id || null}
             isPlaying={isPlaying}
+            isPaused={isPaused}
             onPlayShloka={handlePlayShloka}
             onToggleFavorite={handleToggleFavorite}
             currentRepetition={currentRepetition}
@@ -548,6 +514,8 @@ export default function App() {
             stotras={stotras}
             currentTrackId={currentTrack?.id || null}
             isPlaying={isPlaying}
+            isPaused={isPaused}
+            activeVerseIndex={activeVerseIndex}
             onPlayStotram={handlePlayStotram}
             onToggleFavorite={handleToggleFavorite}
             currentRepetition={currentRepetition}
@@ -577,6 +545,7 @@ export default function App() {
             favoriteStotras={favoriteStotras}
             currentTrackId={currentTrack?.id || null}
             isPlaying={isPlaying}
+            isPaused={isPaused}
             onPlayTrack={(track, type) => {
               if (type === 'affirmation') handlePlayAffirmation(track as Affirmation);
               else if (type === 'shloka') handlePlayShloka(track as Shloka);
@@ -593,7 +562,11 @@ export default function App() {
         currentTrack={currentTrack}
         trackType={trackType}
         isPlaying={isPlaying}
+        isPaused={isPaused}
+        progress={isMainActive && playback.total > 0 ? (playback.index + 1) / playback.total : 0}
         onTogglePlay={handleTogglePlay}
+        onStop={handleStop}
+        canStop={isMainActive}
         onNext={handleNextTrack}
         onPrev={handlePrevTrack}
         onToggleFavorite={handleToggleFavorite}
@@ -608,6 +581,17 @@ export default function App() {
         setSpeechRate={setSpeechRate}
         voiceStyle={voiceStyle}
         setVoiceStyle={setVoiceStyle}
+        chantScript={chantScript}
+        setChantScript={setChantScript}
+        voiceOverrides={voiceOverrides}
+        setVoiceOverride={(lang: SpeechLang, uri: string | null) => setVoiceOverrides(prev => ({ ...prev, [lang]: uri }))}
+        voiceEngine={voiceEngine}
+        setVoiceEngine={setVoiceEngine}
+        cloudAvailable={cloudAvailable}
+        cloudVoiceOverrides={cloudVoiceOverrides}
+        setCloudVoiceOverride={(lang: SpeechLang, id: string | null) => setCloudVoiceOverrides(prev => ({ ...prev, [lang]: id }))}
+        isLoadingVoice={isMainActive && playback.loading}
+        notice={playback.notice}
         currentRepetition={currentRepetition}
         targetRepetitions={targetRepetitions}
         onIncrementRepetition={handleIncrementRepetition}

@@ -1,18 +1,90 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Warm sanctuary palette.
+ * The neutral "stone" scale is re-tinted from grey-brown to a soft
+ * peach / rose / plum family, so every surface, border and text colour in
+ * the app picks up warmth instead of looking black, white and brown.
+ */
+@theme {
+  --color-stone-50: #fffaf4;
+  --color-stone-100: #fdf0e4;
+  --color-stone-200: #f7e0d0;
+  --color-stone-300: #edc9b6;
+  --color-stone-400: #d2a593;
+  --color-stone-500: #ab8076;
+  --color-stone-600: #87625f;
+  --color-stone-700: #69494f;
+  --color-stone-800: #4b3240;
+  --color-stone-850: #3d2836;
+  --color-stone-900: #31202d;
+  --color-stone-950: #22161f;
+}
+
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-serif: 'Playfair Display', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Playfair Display', 'Noto Serif Telugu', 'Noto Serif Devanagari', Georgia, serif;
     --font-devanagari: 'Noto Serif Devanagari', 'Playfair Display', serif;
+    --font-telugu: 'Noto Serif Telugu', 'Noto Sans Telugu', serif;
+
+    --sanctuary-bg:
+      radial-gradient(60rem 40rem at 100% -10%, rgba(255, 196, 160, 0.55), transparent 60%),
+      radial-gradient(50rem 36rem at -10% 20%, rgba(255, 190, 210, 0.45), transparent 60%),
+      radial-gradient(46rem 34rem at 90% 60%, rgba(214, 200, 255, 0.40), transparent 60%),
+      radial-gradient(52rem 36rem at 10% 100%, rgba(186, 236, 214, 0.45), transparent 60%),
+      linear-gradient(180deg, #fff7ee 0%, #fff3ea 50%, #fdf4f6 100%);
+  }
+
+  .dark {
+    --sanctuary-bg:
+      radial-gradient(60rem 40rem at 100% -10%, rgba(214, 112, 64, 0.22), transparent 60%),
+      radial-gradient(50rem 36rem at -10% 20%, rgba(190, 70, 120, 0.18), transparent 60%),
+      radial-gradient(46rem 34rem at 90% 60%, rgba(110, 80, 190, 0.20), transparent 60%),
+      radial-gradient(52rem 36rem at 10% 100%, rgba(40, 140, 120, 0.16), transparent 60%),
+      linear-gradient(180deg, #24161f 0%, #1f1520 100%);
   }
 
   body {
     font-family: var(--font-sans);
+    background: var(--sanctuary-bg);
+    background-attachment: fixed;
+    background-color: #fff7ee;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  .dark body {
+    background-color: #22161f;
+  }
+}
+
+/* Saffron → coral → rose: the primary action colour */
+.btn-sunrise {
+  background-image: linear-gradient(120deg, #f59e0b 0%, #f97362 55%, #ec6a9c 100%);
+  color: #fff;
+  box-shadow: 0 6px 18px -8px rgba(240, 110, 90, 0.65);
+}
+.btn-sunrise:hover {
+  filter: brightness(1.05) saturate(1.05);
+}
+.dark .btn-sunrise {
+  background-image: linear-gradient(120deg, #e8890a 0%, #e8604f 55%, #d4548a 100%);
+}
+
+/* Soft glass card that lets the colourful background glow through */
+.glass-card {
+  background-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.dark .glass-card {
+  background-color: rgba(49, 32, 45, 0.72);
+}
+
+.font-telugu {
+  font-family: var(--font-telugu);
 }
 
 .font-serif {

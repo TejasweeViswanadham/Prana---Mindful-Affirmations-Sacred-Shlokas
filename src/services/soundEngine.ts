@@ -1,4 +1,152 @@
 import { SoundscapeType, VoiceStyle } from '../types';
+import { CloudVoiceError, fetchCloudSpeech } from './cloudVoice';
+
+/**
+ * Prana sound engine.
+ *
+ * - Ambient soundscapes are synthesised live with the Web Audio API.
+ * - Speech uses the Web Speech API, but instead of handing the browser one huge
+ *   utterance we play a queue of short "segments" (half-verses / sentences).
+ *   That gives us real pause & resume on every browser (native
+ *   speechSynthesis.pause() is broken on Chrome/Android), avoids Chrome's
+ *   ~15 second cut-off on long utterances, lets every segment use the right
+ *   language voice (Sanskrit via a Hindi voice, Telugu via a Telugu voice,
+ *   English via an Indian-English voice), and lets the UI follow along verse by verse.
+ * - The ambient soundscape belongs to the main playback session: it pauses when
+ *   speech pauses and fades out when the session finishes or is stopped.
+ */
+
+export type SpeechLang = 'en' | 'sa' | 'te';
+export type ChantScript = 'sanskrit' | 'telugu';
+export type PlaybackOwner = 'main' | 'preview';
+export type PlaybackStatus = 'idle' | 'playing' | 'paused';
+/** 'device' = the browser's built-in voices (free, offline); 'gemini' = Gemini AI voices via our server */
+export type VoiceEngine = 'device' | 'gemini';
+
+export interface SegmentMeta {
+  trackId?: string;
+  verseIndex?: number;
+}
+
+export interface SpeechSegment {
+  text: string;
+  lang: SpeechLang;
+  /** Fallback text (simple romanised Sanskrit) used when no Indic voice is installed */
+  fallbackText?: string;
+  /** Silence after this segment, before the speech-rate scaling */
+  pauseAfterMs?: number;
+  meta?: SegmentMeta;
+  /** Fires onTrackComplete(meta.trackId) once this segment finishes */
+  endsTrack?: boolean;
+  /** What the device voice should say if the Gemini voice is unavailable */
+  deviceFallback?: { text: string; lang: SpeechLang };
+}
+
+export interface PlaybackState {
+  status: PlaybackStatus;
+  owner: PlaybackOwner | null;
+  sessionId: number;
+  index: number;
+  total: number;
+  meta: SegmentMeta | null;
+  /** Waiting for the Gemini voice to generate the current line */
+  loading: boolean;
+  /** Short message for the user, e.g. when Gemini falls back to the device voice */
+  notice: string | null;
+}
+
+export interface VoiceSettings {
+  rate: number;
+  volume: number;
+  style: VoiceStyle;
+  /** voiceURI overrides per language; null = automatic choice */
+  voiceOverrides: Partial<Record<SpeechLang, string | null>>;
+  engine: VoiceEngine;
+  /** Gemini voice ids per language; null = automatic Indian voice */
+  cloudVoiceOverrides: Partial<Record<SpeechLang, string | null>>;
+}
+
+export interface PlayOptions {
+  owner?: PlaybackOwner;
+  ringBell?: boolean;
+  /** Start the configured ambient soundscape with this session */
+  withAmbient?: boolean;
+  onTrackComplete?: (trackId: string) => void;
+  onFinish?: (reason: 'completed' | 'stopped' | 'replaced' | 'error') => void;
+}
+
+type Listener = (state: PlaybackState) => void;
+
+const FEMALE_NAMES = [
+  'female', 'woman', 'swara', 'neerja', 'shruti', 'heera', 'kalpana', 'lekha', 'veena', 'aditi',
+  'raveena', 'kajal', 'ananya', 'aarohi', 'isha', 'sapna', 'zira', 'jenny', 'aria', 'samantha',
+  'sonia', 'libby', 'hazel', 'susan', 'karen', 'moira', 'tessa', 'serena', 'victoria', 'ava', 'emma',
+];
+const MALE_NAMES = [
+  'male', 'madhur', 'prabhat', 'mohan', 'hemant', 'ravi', 'rishi', 'kunal', 'aarav', 'david',
+  'mark', 'guy', 'ryan', 'daniel', 'george', 'alex', 'fred', 'arthur',
+];
+
+const LANG_LABEL: Record<SpeechLang, string> = {
+  en: 'English',
+  sa: 'Sanskrit',
+  te: 'Telugu',
+};
+
+/** Convert IAST transliteration into something an English voice reads naturally. */
+export function iastToSimple(text: string): string {
+  const map: Array<[RegExp, string]> = [
+    [/[ṃṁ]/g, 'm'], [/[ṂṀ]/g, 'M'],
+    [/ḥ/g, 'h'], [/Ḥ/g, 'H'],
+    [/ā/g, 'aa'], [/Ā/g, 'Aa'],
+    [/ī/g, 'ee'], [/Ī/g, 'Ee'],
+    [/ū/g, 'oo'], [/Ū/g, 'Oo'],
+    [/ṝ/g, 'ree'], [/ṛ/g, 'ri'], [/Ṛ/g, 'Ri'],
+    [/ḷ/g, 'lri'],
+    [/[ṅñṇ]/g, 'n'], [/[ṄÑṆ]/g, 'N'],
+    [/ṭ/g, 't'], [/Ṭ/g, 'T'],
+    [/ḍ/g, 'd'], [/Ḍ/g, 'D'],
+    [/[śṣ]/g, 'sh'], [/[ŚṢ]/g, 'Sh'],
+    [/c(?!h)/g, 'ch'], [/C(?!h)/g, 'Ch'],
+    [/['’]/g, ''],
+    [/-/g, ' '],
+  ];
+  return map.reduce((acc, [re, rep]) => acc.replace(re, rep), text);
+}
+
+/** Split a Devanagari / Telugu verse on danda marks into speakable half-lines. */
+export function splitIndicVerse(text: string): Array<{ text: string; strongPause: boolean }> {
+  const cleaned = text
+    .replace(/॥\s*[\d०-९౦-౯]+\s*॥/g, '॥') // drop verse numbers like ॥ १ ॥
+    .replace(/ऽ|ఽ/g, '') // avagraha confuses most TTS engines
+    .replace(/\|\|/g, '॥')
+    .replace(/\|/g, '।');
+
+  const parts: Array<{ text: string; strongPause: boolean }> = [];
+  const re = /([^।॥]+)([।॥]*)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(cleaned)) !== null) {
+    const chunk = m[1].trim();
+    if (!chunk) continue;
+    const strong = m[2].includes('॥') || m[2].length === 0;
+    // Long lines without dandas (e.g. Gayatri) are split every ~6 words
+    const words = chunk.split(/\s+/);
+    if (words.length > 8) {
+      for (let i = 0; i < words.length; i += 6) {
+        const isLast = i + 6 >= words.length;
+        parts.push({ text: words.slice(i, i + 6).join(' '), strongPause: isLast ? strong : false });
+      }
+    } else {
+      parts.push({ text: chunk, strongPause: strong });
+    }
+  }
+  return parts;
+}
+
+/** Split English prose into sentences for natural breathing pauses. */
+export function splitSentences(text: string): string[] {
+  return (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -7,15 +155,130 @@ class SoundEngine {
   private activeNodes: Array<{ stop?: () => void; disconnect: () => void }> = [];
   private currentSoundscape: SoundscapeType = 'none';
   private speechSynth: SpeechSynthesis | null = null;
+
+  // Ambient configuration (what the user picked in the mixer)
+  private ambientType: SoundscapeType = 'om-drone';
+  private ambientVolume = 0.4;
+  private ambientStopTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Voice configuration
+  private settings: VoiceSettings = {
+    rate: 0.9,
+    volume: 1,
+    style: 'female-soothing',
+    voiceOverrides: {},
+    engine: 'device',
+    cloudVoiceOverrides: {},
+  };
+  private voices: SpeechSynthesisVoice[] = [];
+  private voiceListeners = new Set<() => void>();
+
+  // Playback session
+  private listeners = new Set<Listener>();
+  private state: PlaybackState = {
+    status: 'idle', owner: null, sessionId: 0, index: 0, total: 0, meta: null, loading: false, notice: null,
+  };
+  private segments: SpeechSegment[] = [];
+  private options: PlayOptions = {};
+  private utteranceToken = 0;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
+  private gapTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private unlocked = false;
+
+  // Gemini (cloud) voice playback
+  private speechGain: GainNode | null = null;
+  private cloudSource: AudioBufferSourceNode | null = null;
+  private cloudClip: { session: number; index: number; buffer: AudioBuffer } | null = null;
+  private cloudStartedAt = 0;
+  private cloudOffset = 0;
+  private cloudPending = new Map<string, Promise<AudioBuffer>>();
+  /** Set when Gemini fails (quota, offline…) — the rest of the session uses device voices */
+  private cloudDisabledForSession: number | null = null;
 
   constructor() {
-    if (typeof window !== 'undefined') {
-      if ('speechSynthesis' in window) {
-        this.speechSynth = window.speechSynthesis;
-      }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.speechSynth = window.speechSynthesis;
+      this.refreshVoices();
+      this.speechSynth.addEventListener?.('voiceschanged', () => this.refreshVoices());
+      // Some browsers populate voices lazily without firing the event
+      setTimeout(() => this.refreshVoices(), 500);
+      setTimeout(() => this.refreshVoices(), 2000);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Subscriptions
+  // ---------------------------------------------------------------------------
+
+  public subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    listener(this.state);
+    return () => this.listeners.delete(listener);
+  }
+
+  public getState(): PlaybackState {
+    return this.state;
+  }
+
+  public onVoicesChanged(listener: () => void): () => void {
+    this.voiceListeners.add(listener);
+    return () => this.voiceListeners.delete(listener);
+  }
+
+  private setState(patch: Partial<PlaybackState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach(l => l(this.state));
+  }
+
+  private refreshVoices() {
+    if (!this.speechSynth) return;
+    const list = this.speechSynth.getVoices();
+    if (list.length !== this.voices.length) {
+      this.voices = list;
+      this.voiceListeners.forEach(l => l());
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Configuration (called by the UI whenever settings change; applies live)
+  // ---------------------------------------------------------------------------
+
+  public configureVoice(patch: Partial<VoiceSettings>) {
+    this.settings = {
+      ...this.settings,
+      ...patch,
+      voiceOverrides: { ...this.settings.voiceOverrides, ...(patch.voiceOverrides || {}) },
+      cloudVoiceOverrides: { ...this.settings.cloudVoiceOverrides, ...(patch.cloudVoiceOverrides || {}) },
+    };
+    if (this.speechGain && this.ctx) this.speechGain.gain.setTargetAtTime(this.settings.volume, this.ctx.currentTime, 0.05);
+  }
+
+  public getVoiceEngine(): VoiceEngine {
+    return this.settings.engine;
+  }
+
+  public configureAmbient(type: SoundscapeType, volume: number) {
+    const typeChanged = type !== this.ambientType;
+    this.ambientType = type;
+    this.ambientVolume = volume;
+    const mainActive = this.state.owner === 'main' && this.state.status !== 'idle';
+    if (!mainActive) return;
+    if (typeChanged) {
+      if (this.state.status === 'playing') {
+        this.startSoundscape(type, volume);
+      } else {
+        // Paused: swap silently so resume plays the new choice
+        this.stopAmbient();
+      }
+    } else if (this.state.status === 'playing') {
+      this.setAmbientVolume(volume);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Web Audio basics
+  // ---------------------------------------------------------------------------
 
   private initAudio() {
     if (!this.ctx) {
@@ -26,52 +289,89 @@ class SoundEngine {
       this.masterGain.connect(this.ctx.destination);
 
       this.ambientGain = this.ctx.createGain();
-      this.ambientGain.gain.setValueAtTime(0.5, this.ctx.currentTime);
+      this.ambientGain.gain.setValueAtTime(0, this.ctx.currentTime);
       this.ambientGain.connect(this.masterGain);
+
+      this.speechGain = this.ctx.createGain();
+      this.speechGain.gain.setValueAtTime(this.settings.volume, this.ctx.currentTime);
+      this.speechGain.connect(this.masterGain);
     }
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => undefined);
     }
   }
 
-  public setAmbientVolume(volume: number) {
+  public isAmbientRunning(): boolean {
+    return this.activeNodes.length > 0 && this.currentSoundscape !== 'none';
+  }
+
+  public setAmbientVolume(volume: number, timeConstant = 0.08) {
     if (this.ambientGain && this.ctx) {
       const clamped = Math.max(0, Math.min(1, volume));
-      this.ambientGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.05);
+      const g = this.ambientGain.gain;
+      g.cancelScheduledValues(this.ctx.currentTime);
+      g.setValueAtTime(g.value, this.ctx.currentTime);
+      g.setTargetAtTime(clamped, this.ctx.currentTime, timeConstant);
     }
   }
 
+  /** Immediately silence and tear down the ambient soundscape. */
   public stopAmbient() {
-    if (this.activeNodes.length > 0) {
-      this.activeNodes.forEach(node => {
-        try {
-          if (node.stop) node.stop();
-          node.disconnect();
-        } catch {
-          // ignore already stopped nodes
-        }
-      });
-      this.activeNodes = [];
+    if (this.ambientStopTimer) {
+      clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = null;
     }
+    this.activeNodes.forEach(node => {
+      try { node.stop?.(); } catch { /* already stopped */ }
+      try { node.disconnect(); } catch { /* already disconnected */ }
+    });
+    this.activeNodes = [];
     this.currentSoundscape = 'none';
+  }
+
+  /** Gently fade the soundscape out, then stop it. */
+  public fadeOutAmbient(seconds = 1.5) {
+    if (!this.ctx || !this.ambientGain || this.activeNodes.length === 0) {
+      this.stopAmbient();
+      return;
+    }
+    this.setAmbientVolume(0, seconds / 4);
+    if (this.ambientStopTimer) clearTimeout(this.ambientStopTimer);
+    this.ambientStopTimer = setTimeout(() => {
+      this.ambientStopTimer = null;
+      // Only stop if nothing restarted it meanwhile
+      if (!(this.state.owner === 'main' && this.state.status === 'playing')) {
+        this.stopAmbient();
+      }
+    }, seconds * 1000 + 100);
   }
 
   public startSoundscape(type: SoundscapeType, volume: number = 0.5) {
     this.initAudio();
     if (!this.ctx || !this.ambientGain) return;
+    if (this.ambientStopTimer) {
+      clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = null;
+    }
 
     if (this.currentSoundscape === type && this.activeNodes.length > 0) {
-      this.setAmbientVolume(volume);
+      this.setAmbientVolume(volume, 0.4);
       return;
     }
 
     this.stopAmbient();
-    this.setAmbientVolume(volume);
-    this.currentSoundscape = type;
-
     if (type === 'none') return;
+    this.currentSoundscape = type;
+    // Fade in from silence instead of starting abruptly
+    this.ambientGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.ambientGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    this.setAmbientVolume(volume, 0.6);
+    this.buildSoundscape(type);
+  }
 
+  private buildSoundscape(type: SoundscapeType) {
+    if (!this.ctx || !this.ambientGain) return;
     const ctx = this.ctx;
     const dest = this.ambientGain;
 
@@ -352,301 +652,517 @@ class SoundEngine {
     }
   }
 
+  /** Soft, warm temple bell (inharmonic partials with a long decay). */
   public ringBell() {
     this.initAudio();
     if (!this.ctx || !this.masterGain) return;
 
     const ctx = this.ctx;
-    const bellFrequencies = [2048, 4096, 6144];
-
-    bellFrequencies.forEach((freq, idx) => {
+    const partials = [
+      { freq: 523.25, gain: 0.16, decay: 4.5 },
+      { freq: 1046.5 * 1.004, gain: 0.07, decay: 3.2 },
+      { freq: 1567.98 * 1.011, gain: 0.04, decay: 2.4 },
+      { freq: 2637.0, gain: 0.015, decay: 1.4 },
+    ];
+    const now = ctx.currentTime;
+    partials.forEach(p => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-
-      // Instant attack, gentle ringing exponential decay
-      const now = ctx.currentTime;
+      osc.frequency.setValueAtTime(p.freq, now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.2 / (idx + 1), now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.5);
-
+      gain.gain.exponentialRampToValueAtTime(p.gain, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
       osc.connect(gain);
       gain.connect(this.masterGain!);
-
       osc.start(now);
-      osc.stop(now + 3.6);
+      osc.stop(now + p.decay + 0.1);
     });
   }
 
-  // Web Speech API Voice Intelligence
+  // ---------------------------------------------------------------------------
+  // Voice selection
+  // ---------------------------------------------------------------------------
+
   public getVoices(): SpeechSynthesisVoice[] {
-    if (!this.speechSynth) return [];
-    return this.speechSynth.getVoices();
+    if (this.voices.length === 0) this.refreshVoices();
+    return this.voices;
   }
 
-  /**
-   * Identifies the highest-quality, most soothing, calm and attractive female voices
-   * on the user's browser/system (Apple Samantha, Victoria, Karen, Google UK/US Female, MS Jenny/Zira/Aria, etc.)
-   */
-  public getFemaleVoices(): SpeechSynthesisVoice[] {
-    const all = this.getVoices();
-    const femaleIndicators = [
-      'female', 'woman', 'samantha', 'victoria', 'karen', 'moira', 'fiona', 
-      'tessa', 'serena', 'zira', 'jenny', 'aria', 'ava', 'allison', 'kate', 
-      'stephanie', 'susan', 'veena', 'lekha', 'neerja', 'shruti'
-    ];
+  private isPremium(v: SpeechSynthesisVoice) {
+    return /natural|online|neural|premium|enhanced|wavenet/i.test(v.name);
+  }
 
-    const matched = all.filter(v => {
-      const name = v.name.toLowerCase();
-      return femaleIndicators.some(ind => name.includes(ind));
+  private genderOf(v: SpeechSynthesisVoice): 'female' | 'male' | 'unknown' {
+    const n = v.name.toLowerCase();
+    if (MALE_NAMES.some(x => new RegExp(`\\b${x}\\b`).test(n))) return 'male';
+    if (FEMALE_NAMES.some(x => n.includes(x))) return 'female';
+    return 'unknown';
+  }
+
+  /** Score how suitable a voice is for a language; null = unsuitable. */
+  private scoreVoice(v: SpeechSynthesisVoice, lang: SpeechLang): number | null {
+    const code = v.lang.toLowerCase().replace('_', '-');
+    let score = 0;
+    if (lang === 'en') {
+      if (code === 'en-in') score += 60;
+      else if (code.startsWith('en')) score += code === 'en-gb' ? 8 : 5;
+      else if (code.startsWith('hi') && this.isPremium(v)) score += 30; // multilingual neural Hindi voices read English with an Indian accent
+      else return null;
+    } else if (lang === 'sa') {
+      if (code.startsWith('sa')) score += 70;
+      else if (code.startsWith('hi')) score += 60;
+      else if (code.startsWith('mr') || code.startsWith('ne')) score += 40;
+      else return null;
+    } else {
+      if (code.startsWith('te')) score += 70;
+      else return null;
+    }
+    if (this.isPremium(v)) score += 25;
+    else if (/google/i.test(v.name)) score += 12;
+    const wanted = this.settings.style === 'vedic-chant' ? 'male' : 'female';
+    const g = this.genderOf(v);
+    if (g === wanted) score += 10;
+    else if (g !== 'unknown') score -= 6;
+    return score;
+  }
+
+  public getVoiceOptions(lang: SpeechLang): Array<{ uri: string; label: string; indian: boolean }> {
+    return this.getVoices()
+      .map(v => ({ v, s: this.scoreVoice(v, lang) }))
+      .filter((x): x is { v: SpeechSynthesisVoice; s: number } => x.s !== null)
+      .sort((a, b) => b.s - a.s)
+      .map(({ v }) => ({
+        uri: v.voiceURI,
+        label: `${v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')} (${v.lang})`,
+        indian: /-IN$/i.test(v.lang) || /^(hi|te|sa|mr)/i.test(v.lang),
+      }));
+  }
+
+  public pickVoice(lang: SpeechLang): SpeechSynthesisVoice | null {
+    const voices = this.getVoices();
+    const override = this.settings.voiceOverrides[lang];
+    if (override) {
+      const match = voices.find(v => v.voiceURI === override);
+      if (match) return match;
+    }
+    let best: SpeechSynthesisVoice | null = null;
+    let bestScore = -Infinity;
+    for (const v of voices) {
+      const s = this.scoreVoice(v, lang);
+      if (s !== null && s > bestScore) {
+        best = v;
+        bestScore = s;
+      }
+    }
+    return best;
+  }
+
+  /** True when a voice that can genuinely pronounce this language is installed. */
+  public hasVoiceFor(lang: SpeechLang): boolean {
+    return this.pickVoice(lang) !== null;
+  }
+
+  /** True when the English voice is an Indian-accented one. */
+  public hasIndianEnglishVoice(): boolean {
+    const v = this.pickVoice('en');
+    return !!v && (/-IN$/i.test(v.lang) || /^hi/i.test(v.lang));
+  }
+
+  public describeVoice(lang: SpeechLang): string {
+    const v = this.pickVoice(lang);
+    if (!v) return `No ${LANG_LABEL[lang]} voice installed`;
+    return `${v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')} (${v.lang})`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Playback session
+  // ---------------------------------------------------------------------------
+
+  public play(segments: SpeechSegment[], options: PlayOptions = {}): boolean {
+    if (!this.speechSynth || segments.length === 0) return false;
+
+    const owner = options.owner ?? 'main';
+    if (this.state.status !== 'idle') {
+      this.finish('replaced', owner === 'main' && !!options.withAmbient);
+    }
+
+    this.unlockSpeech();
+    this.segments = segments;
+    this.options = { ...options, owner };
+    this.setState({
+      status: 'playing',
+      owner,
+      sessionId: this.state.sessionId + 1,
+      index: 0,
+      total: segments.length,
+      meta: segments[0].meta ?? null,
+      loading: false,
+      notice: null,
     });
+    if (this.settings.engine === 'gemini') {
+      // Start generating straight away so the opening bell covers the wait
+      this.initAudio();
+      const session = this.state.sessionId;
+      this.setState({ loading: true });
+      this.loadCloudClip(session, 0)
+        .then(() => {
+          if (this.state.sessionId === session && this.state.index === 0 && !this.cloudSource && this.state.loading) {
+            this.setState({ loading: false });
+          }
+        })
+        .catch(() => undefined); // speakCloud handles the failure and falls back
+      this.prefetchCloud(session, 1);
+    }
 
-    if (matched.length > 0) return matched;
+    if (owner === 'main') {
+      if (options.withAmbient && this.ambientType !== 'none') {
+        this.startSoundscape(this.ambientType, this.ambientVolume);
+      } else {
+        this.fadeOutAmbient(0.8);
+      }
+    }
 
-    // Fallback to English voices if no explicit name match
-    return all.filter(v => v.lang.startsWith('en'));
+    if (options.ringBell) this.ringBell();
+    this.scheduleSpeak(options.ringBell ? 900 : 80);
+    return true;
   }
 
-  /**
-   * Identifies Indian English, Sanskrit, Telugu, or Hindi voices suited for authentic mantra pronunciation
-   */
-  public getVedicVoices(): SpeechSynthesisVoice[] {
-    const all = this.getVoices();
-    return all.filter(v => 
-      v.lang.startsWith('te') || // Telugu
-      v.lang.startsWith('hi') || // Hindi
-      v.lang.startsWith('sa') || // Sanskrit
-      v.lang.includes('IN') ||   // Indian English (en-IN)
-      v.name.toLowerCase().includes('india') ||
-      v.name.toLowerCase().includes('hindi') ||
-      v.name.toLowerCase().includes('telugu')
+  public pause() {
+    if (this.state.status !== 'playing') return;
+    this.utteranceToken++;
+    this.clearTimers();
+    this.speechSynth?.cancel();
+    if (this.cloudSource && this.ctx) {
+      this.cloudOffset += this.ctx.currentTime - this.cloudStartedAt;
+      this.stopCloudSource();
+    }
+    if (this.state.owner === 'main') this.setAmbientVolume(0, 0.12);
+    this.setState({ status: 'paused', loading: false });
+  }
+
+  public resume() {
+    if (this.state.status !== 'paused') return;
+    this.setState({ status: 'playing' });
+    if (this.state.owner === 'main' && this.options.withAmbient && this.ambientType !== 'none') {
+      this.startSoundscape(this.ambientType, this.ambientVolume);
+    }
+    this.scheduleSpeak(250);
+  }
+
+  public togglePause() {
+    if (this.state.status === 'playing') this.pause();
+    else if (this.state.status === 'paused') this.resume();
+  }
+
+  /** Stop everything: speech and the background soundscape. */
+  public stop() {
+    if (this.state.status !== 'idle') {
+      this.finish('stopped');
+    } else {
+      this.speechSynth?.cancel();
+      this.fadeOutAmbient(0.6);
+    }
+  }
+
+  /** Jump to the segment that starts a given verse (stotram follow-along). */
+  public seekToMeta(predicate: (meta: SegmentMeta | undefined) => boolean): boolean {
+    if (this.state.status === 'idle') return false;
+    const idx = this.segments.findIndex(s => predicate(s.meta));
+    if (idx < 0) return false;
+    this.utteranceToken++;
+    this.clearTimers();
+    this.speechSynth?.cancel();
+    this.resetCloudClip();
+    this.setState({ index: idx, meta: this.segments[idx].meta ?? null });
+    if (this.state.status === 'playing') this.scheduleSpeak(150);
+    return true;
+  }
+
+  private unlockSpeech() {
+    // iOS Safari only allows speech that starts inside a user gesture. Speaking
+    // a silent utterance synchronously unlocks it for the delayed segments.
+    if (this.unlocked || !this.speechSynth) return;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      this.speechSynth.speak(u);
+      this.unlocked = true;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private clearTimers() {
+    if (this.gapTimer) clearTimeout(this.gapTimer);
+    if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
+    this.gapTimer = null;
+    this.watchdogTimer = null;
+  }
+
+  private scheduleSpeak(delayMs: number) {
+    if (this.gapTimer) clearTimeout(this.gapTimer);
+    const session = this.state.sessionId;
+    this.gapTimer = setTimeout(() => {
+      this.gapTimer = null;
+      if (this.state.sessionId === session && this.state.status === 'playing') this.speakCurrent();
+    }, delayMs);
+  }
+
+  private speakCurrent() {
+    if (!this.speechSynth) return;
+    const seg = this.segments[this.state.index];
+    if (!seg) {
+      this.finish('completed');
+      return;
+    }
+
+    const useCloud = this.settings.engine === 'gemini' && this.cloudDisabledForSession !== this.state.sessionId;
+    if (useCloud) {
+      this.speakCloud(seg);
+      return;
+    }
+    this.speakDevice(seg.deviceFallback ? { ...seg, ...seg.deviceFallback } : seg);
+  }
+
+  private speakDevice(seg: SpeechSegment) {
+    if (!this.speechSynth) return;
+    const token = ++this.utteranceToken;
+    const voice = this.pickVoice(seg.lang);
+    const u = new SpeechSynthesisUtterance(seg.text);
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang;
+    } else {
+      u.lang = seg.lang === 'te' ? 'te-IN' : seg.lang === 'sa' ? 'hi-IN' : 'en-IN';
+    }
+    const chantFactor = seg.lang === 'en' ? 1 : this.settings.style === 'vedic-chant' ? 0.85 : 0.92;
+    u.rate = Math.max(0.5, Math.min(1.5, this.settings.rate * chantFactor));
+    u.pitch = this.settings.style === 'vedic-chant' ? 0.94 : 1;
+    u.volume = this.settings.volume;
+
+    u.onend = () => {
+      if (token === this.utteranceToken) this.onSegmentDone();
+    };
+    u.onerror = (e: SpeechSynthesisErrorEvent) => {
+      if (token !== this.utteranceToken) return;
+      if (e.error === 'interrupted' || e.error === 'canceled') return;
+      if (e.error === 'not-allowed') {
+        this.finish('error');
+        return;
+      }
+      this.onSegmentDone(); // skip a segment the voice cannot handle rather than getting stuck
+    };
+
+    this.currentUtterance = u;
+    this.speechSynth.speak(u);
+    this.armWatchdog(token, seg.text.length, u.rate);
+  }
+
+  /** Some engines occasionally never fire onend; don't let the session hang. */
+  private armWatchdog(token: number, chars: number, rate: number) {
+    if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
+    const estimateMs = (chars / (11 * rate)) * 1000 * 2.5 + 6000;
+    const check = () => {
+      if (token !== this.utteranceToken || this.state.status !== 'playing') return;
+      if (this.speechSynth?.speaking) {
+        this.watchdogTimer = setTimeout(check, 3000);
+      } else {
+        this.onSegmentDone();
+      }
+    };
+    this.watchdogTimer = setTimeout(check, estimateMs);
+  }
+
+  private onSegmentDone() {
+    if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
+    this.watchdogTimer = null;
+    this.utteranceToken++;
+    this.currentUtterance = null;
+    this.resetCloudClip();
+    if (this.state.loading) this.setState({ loading: false });
+
+    const seg = this.segments[this.state.index];
+    if (seg?.endsTrack && seg.meta?.trackId) this.options.onTrackComplete?.(seg.meta.trackId);
+
+    const next = this.state.index + 1;
+    if (next >= this.segments.length) {
+      this.finish('completed');
+      return;
+    }
+    const gap = (seg?.pauseAfterMs ?? 450) / Math.max(0.6, this.settings.rate);
+    this.setState({ index: next, meta: this.segments[next].meta ?? null });
+    this.scheduleSpeak(gap);
+  }
+
+  private finish(reason: 'completed' | 'stopped' | 'replaced' | 'error', keepAmbient = false) {
+    this.utteranceToken++;
+    this.clearTimers();
+    this.speechSynth?.cancel();
+    this.currentUtterance = null;
+    this.resetCloudClip();
+    this.cloudPending.clear();
+    const wasMain = this.state.owner === 'main';
+    const opts = this.options;
+    this.segments = [];
+    this.options = {};
+    this.setState({ status: 'idle', owner: null, index: 0, total: 0, meta: null, loading: false });
+    if (wasMain && !keepAmbient) {
+      if (reason === 'completed') this.ringBell();
+      this.fadeOutAmbient(reason === 'completed' ? 3 : 1);
+    }
+    opts.onFinish?.(reason);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gemini voice playback
+  // ---------------------------------------------------------------------------
+
+  private cloudKey(session: number, index: number) {
+    return `${session}:${index}`;
+  }
+
+  private loadCloudClip(session: number, index: number): Promise<AudioBuffer> {
+    const key = this.cloudKey(session, index);
+    let p = this.cloudPending.get(key);
+    if (!p && this.cloudDisabledForSession === session) {
+      return Promise.reject(new CloudVoiceError('Gemini voice disabled for this session', 503));
+    }
+    if (!p) {
+      const seg = this.segments[index];
+      p = fetchCloudSpeech({
+        text: seg.text,
+        lang: seg.lang,
+        gender: this.settings.style === 'vedic-chant' ? 'male' : 'female',
+        slow: this.settings.rate < 0.85,
+        voice: this.settings.cloudVoiceOverrides[seg.lang] ?? null,
+      }).then(bytes => {
+        this.initAudio();
+        return this.ctx!.decodeAudioData(bytes);
+      });
+      // Out of quota or unreachable: stop asking for the rest of this session.
+      // The failed promise stays cached so speakCloud sees it without another request.
+      p.catch(err => this.disableCloud(session, err));
+      this.cloudPending.set(key, p);
+    }
+    return p;
+  }
+
+  private prefetchCloud(session: number, from: number) {
+    for (let i = from; i < Math.min(from + 2, this.segments.length); i++) {
+      this.loadCloudClip(session, i).catch(() => undefined);
+    }
+  }
+
+  private async speakCloud(seg: SpeechSegment) {
+    const session = this.state.sessionId;
+    const index = this.state.index;
+    const token = ++this.utteranceToken;
+
+    let buffer: AudioBuffer;
+    if (this.cloudClip && this.cloudClip.session === session && this.cloudClip.index === index) {
+      buffer = this.cloudClip.buffer; // resuming the same line
+    } else {
+      this.cloudOffset = 0;
+      if (!this.cloudPending.has(this.cloudKey(session, index))) this.setState({ loading: true });
+      try {
+        buffer = await this.loadCloudClip(session, index);
+      } catch (err) {
+        if (token !== this.utteranceToken || session !== this.state.sessionId) return;
+        this.disableCloud(session, err);
+        this.setState({ loading: false });
+        this.speakDevice(seg.deviceFallback ? { ...seg, ...seg.deviceFallback } : seg);
+        return;
+      }
+      if (token !== this.utteranceToken || session !== this.state.sessionId || this.state.status !== 'playing') return;
+      this.cloudClip = { session, index, buffer };
+    }
+
+    this.initAudio();
+    const ctx = this.ctx!;
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
+    if (token !== this.utteranceToken || this.state.status !== 'playing') return;
+
+    this.stopCloudSource();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.speechGain!);
+    src.onended = () => {
+      if (token !== this.utteranceToken || this.cloudSource !== src) return;
+      this.cloudSource = null;
+      this.onSegmentDone();
+    };
+    this.cloudSource = src;
+    this.cloudStartedAt = ctx.currentTime;
+    src.start(0, Math.min(this.cloudOffset, Math.max(0, buffer.duration - 0.05)));
+    if (this.state.loading) this.setState({ loading: false });
+    this.prefetchCloud(session, index + 1);
+  }
+
+  private disableCloud(session: number, err: unknown) {
+    if (this.cloudDisabledForSession === session || session !== this.state.sessionId) return;
+    this.cloudDisabledForSession = session;
+    const quota = err instanceof CloudVoiceError && err.isQuota;
+    console.warn('[voice] Gemini voice unavailable, using device voice:', (err as Error).message);
+    this.setState({
+      notice: quota
+        ? 'Gemini voice limit reached for now — continuing with this device’s voice.'
+        : 'Gemini voice is unavailable — continuing with this device’s voice.',
+    });
+  }
+
+  private stopCloudSource() {
+    if (!this.cloudSource) return;
+    const src = this.cloudSource;
+    this.cloudSource = null;
+    src.onended = null;
+    try { src.stop(); } catch { /* not started */ }
+    try { src.disconnect(); } catch { /* already disconnected */ }
+  }
+
+  private resetCloudClip() {
+    this.stopCloudSource();
+    this.cloudClip = null;
+    this.cloudOffset = 0;
+  }
+
+  /** Remove the fallback message once the user has seen it. */
+  public clearNotice() {
+    if (this.state.notice) this.setState({ notice: null });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Convenience: short previews (journal prompts, custom affirmation test)
+  // ---------------------------------------------------------------------------
+
+  public speak(
+    text: string,
+    options: { onEnd?: () => void; onError?: (err: unknown) => void } = {}
+  ): boolean {
+    return this.play(
+      splitSentences(text).map(s => ({ text: s, lang: 'en' as const, pauseAfterMs: 350 })),
+      {
+        owner: 'preview',
+        onFinish: reason => {
+          if (reason === 'error') options.onError?.(reason);
+          else options.onEnd?.();
+        },
+      }
     );
   }
 
-  /**
-   * Selects the optimal voice based on the user's desired style
-   */
-  public getBestVoiceForStyle(style: 'female-soothing' | 'vedic-chant' | 'indian-authentic' | 'device-default'): SpeechSynthesisVoice | null {
-    const allVoices = this.getVoices();
-    if (allVoices.length === 0) return null;
-
-    if (style === 'female-soothing') {
-      const females = this.getFemaleVoices();
-      // Prioritize natural / neural / premium female voices
-      const premium = females.find(v => 
-        v.name.includes('Natural') || 
-        v.name.includes('Neural') || 
-        v.name.includes('Google') || 
-        v.name.includes('Samantha') || 
-        v.name.includes('Victoria') ||
-        v.name.includes('Jenny')
-      );
-      return premium || females[0] || allVoices[0];
-    }
-
-    if (style === 'vedic-chant' || style === 'indian-authentic') {
-      const vedic = this.getVedicVoices();
-      if (vedic.length > 0) {
-        // Prioritize Telugu/Hindi or en-IN
-        const local = vedic.find(v => v.lang.startsWith('te')) || 
-                      vedic.find(v => v.lang.startsWith('hi')) || 
-                      vedic.find(v => v.lang.includes('IN'));
-        return local || vedic[0];
-      }
-    }
-
-    // Default to natural English
-    const fallback = allVoices.find(v => v.lang.startsWith('en') && (v.name.includes('Natural') || v.name.includes('Google')));
-    return fallback || allVoices[0];
-  }
-
-  /**
-   * Speaks daily positive manifestation with an attractive, soothing, intimate female cadence.
-   */
-  public speakManifestation(
-    text: string,
-    options: {
-      voiceStyle?: VoiceStyle;
-      voiceURI?: string | null;
-      rate?: number;
-      pitch?: number;
-      volume?: number;
-      onStart?: () => void;
-      onEnd?: () => void;
-      onError?: (err: unknown) => void;
-    } = {}
-  ): boolean {
-    if (!this.speechSynth) return false;
-    this.stopSpeech();
-
-    // Soft punctuation phrasing for peaceful breathing pauses
-    const formattedText = text.replace(/([.!?;])/g, '$1 ... ');
-
-    const utterance = new SpeechSynthesisUtterance(formattedText);
-    // Soothing, calm, attractive cadence: measured tempo (0.82) and soft warm pitch (1.06)
-    utterance.rate = options.rate ?? 0.82;
-    utterance.pitch = options.pitch ?? 1.06;
-    utterance.volume = options.volume ?? 1;
-
-    // Pick voice
-    const voices = this.getVoices();
-    if (options.voiceURI) {
-      const match = voices.find(v => v.voiceURI === options.voiceURI);
-      if (match) utterance.voice = match;
-    } else {
-      utterance.voice = this.getBestVoiceForStyle(options.voiceStyle || 'female-soothing');
-    }
-
-    if (options.onStart) utterance.onstart = options.onStart;
-    if (options.onEnd) utterance.onend = options.onEnd;
-    if (options.onError) {
-      utterance.onerror = (e) => {
-        if (e.error !== 'canceled' && e.error !== 'interrupted') {
-          options.onError?.(e);
-        } else {
-          options.onEnd?.();
-        }
-      };
-    }
-
-    this.currentUtterance = utterance;
-    this.speechSynth.speak(utterance);
-    return true;
-  }
-
-  /**
-   * Chants sacred Vedic mantras and stotras with deep reverence, acoustic temple pacing,
-   * rhythmic breath pauses (Chhandas), and temple bell chime.
-   */
-  public chantSacred(
-    params: {
-      title: string;
-      chantText: string;
-      meaningText?: string;
-      scriptLanguage?: 'english' | 'telugu' | 'sanskrit';
-      voiceStyle?: VoiceStyle;
-      voiceURI?: string | null;
-      rate?: number;
-      volume?: number;
-      includeMeaning?: boolean;
-      ringChimeFirst?: boolean;
-      onStart?: () => void;
-      onEnd?: () => void;
-      onError?: (err: unknown) => void;
-    }
-  ): boolean {
-    if (!this.speechSynth) return false;
-    this.stopSpeech();
-
-    // 1. Ring subtle temple bell for auspicious beginning
-    if (params.ringChimeFirst !== false) {
-      this.ringBell();
-    }
-
-    // 2. Format chant text into poetic metric pauses instead of robotic reading
-    // Replaces Sanskrit danda '|' and '||' with serene rhythmic caesuras
-    let chantFormatted = params.chantText
-      .replace(/॥\s*\d*\s*॥/g, ' ... ')
-      .replace(/॥/g, ' ... ')
-      .replace(/।/g, ' , ')
-      .replace(/\|\|/g, ' ... ')
-      .replace(/\|/g, ' , ')
-      .replace(/;/g, ' , ');
-
-    // Prefix with Pranava if not present
-    if (!chantFormatted.trim().startsWith('Om') && !chantFormatted.trim().startsWith('Oṃ') && !chantFormatted.trim().startsWith('ఓం') && !chantFormatted.trim().startsWith('ॐ')) {
-      chantFormatted = 'Om ... ' + chantFormatted;
-    }
-
-    let speechScript = chantFormatted;
-    if (params.includeMeaning && params.meaningText) {
-      speechScript += ` ... ... In contemplation: ... ${params.meaningText}`;
-    }
-
-    const utterance = new SpeechSynthesisUtterance(speechScript);
-    // Authentic chanting cadence: deeper grounded pitch (0.94) and meditative pacing (0.78)
-    utterance.rate = params.rate ?? 0.78;
-    utterance.pitch = 0.94;
-    utterance.volume = params.volume ?? 1;
-
-    // Voice Selection
-    const voices = this.getVoices();
-    if (params.voiceURI) {
-      const match = voices.find(v => v.voiceURI === params.voiceURI);
-      if (match) utterance.voice = match;
-    } else {
-      // If Telugu script is selected, check for Telugu/Indian voice first
-      if (params.scriptLanguage === 'telugu') {
-        const teluguVoice = voices.find(v => v.lang.startsWith('te'));
-        if (teluguVoice) {
-          utterance.voice = teluguVoice;
-        } else {
-          utterance.voice = this.getBestVoiceForStyle(params.voiceStyle || 'vedic-chant');
-        }
-      } else {
-        utterance.voice = this.getBestVoiceForStyle(params.voiceStyle || 'vedic-chant');
-      }
-    }
-
-    if (params.onStart) utterance.onstart = params.onStart;
-    if (params.onEnd) utterance.onend = params.onEnd;
-    if (params.onError) {
-      utterance.onerror = (e) => {
-        if (e.error !== 'canceled' && e.error !== 'interrupted') {
-          params.onError?.(e);
-        } else {
-          params.onEnd?.();
-        }
-      };
-    }
-
-    this.currentUtterance = utterance;
-    this.speechSynth.speak(utterance);
-    return true;
-  }
-
-  /**
-   * General fallback speak method
-   */
-  public speak(
-    text: string,
-    options: {
-      rate?: number;
-      pitch?: number;
-      volume?: number;
-      voiceURI?: string | null;
-      onStart?: () => void;
-      onEnd?: () => void;
-      onError?: (err: unknown) => void;
-    } = {}
-  ): boolean {
-    return this.speakManifestation(text, options);
-  }
-
-  public pauseSpeech() {
-    if (this.speechSynth && this.speechSynth.speaking) {
-      this.speechSynth.pause();
-    }
-  }
-
-  public resumeSpeech() {
-    if (this.speechSynth && this.speechSynth.paused) {
-      this.speechSynth.resume();
-    }
-  }
-
   public stopSpeech() {
-    if (this.speechSynth) {
-      this.speechSynth.cancel();
-      this.currentUtterance = null;
-    }
+    this.stop();
   }
 
   public isSpeechActive(): boolean {
-    return !!(this.speechSynth && (this.speechSynth.speaking || this.speechSynth.pending));
+    return this.state.status !== 'idle';
   }
 }
 
 export const soundEngine = new SoundEngine();
+
+// Exposed in development only, for debugging audio from the browser console
+if (import.meta.env?.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __pranaSound: SoundEngine }).__pranaSound = soundEngine;
+}

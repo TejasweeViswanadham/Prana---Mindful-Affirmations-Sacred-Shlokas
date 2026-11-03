@@ -17,6 +17,7 @@ interface ShlokasViewProps {
   shlokas: Shloka[];
   currentTrackId: string | null;
   isPlaying: boolean;
+  isPaused: boolean;
   onPlayShloka: (item: Shloka) => void;
   onToggleFavorite: (id: string) => void;
   currentRepetition: number;
@@ -30,6 +31,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
   shlokas,
   currentTrackId,
   isPlaying,
+  isPaused,
   onPlayShloka,
   onToggleFavorite,
   currentRepetition,
@@ -42,19 +44,20 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
   const [scriptLang, setScriptLang] = useState<ScriptLanguage>('english');
 
   const activeShloka = shlokas.find(s => s.id === selectedShlokaId) || shlokas[0];
-  const isSelectedPlaying = currentTrackId === activeShloka?.id && isPlaying;
+  const isSelectedActive = currentTrackId === activeShloka?.id && (isPlaying || isPaused);
+  const isSelectedPlaying = isSelectedActive && isPlaying;
 
   const progressPercent = Math.min(100, Math.round((currentRepetition / targetRepetitions) * 100));
 
   return (
     <div className="space-y-10 pb-28">
       {/* Header Banner with Auspicious Tranquil Resonance */}
-      <section className="relative overflow-hidden rounded-3xl border border-stone-200/90 dark:border-stone-800/80 bg-white/95 dark:bg-stone-900/90 shadow-xs transition-colors">
+      <section className="relative overflow-hidden rounded-3xl border border-stone-200/90 dark:border-stone-800/80 glass-card shadow-xs transition-colors">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch min-h-[360px]">
           <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-400 tracking-wider uppercase">
-                <Sun className="w-4 h-4 text-stone-500 animate-spin" style={{ animationDuration: '16s' }} />
+                <Sun className="w-4 h-4 text-amber-500 animate-spin" style={{ animationDuration: '16s' }} />
                 <span>Sacred Vedic Chants, Prosperity &amp; Auspicious Peace</span>
               </div>
               <h1 className="mt-3 text-3xl sm:text-4xl font-serif font-medium tracking-tight text-stone-900 dark:text-stone-50 text-balance leading-tight">
@@ -68,10 +71,10 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <button
                 onClick={() => onPlayShloka(activeShloka)}
-                className="inline-flex items-center gap-2 px-6 py-3 text-xs font-semibold text-stone-100 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200 rounded-xl shadow-sm transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 text-xs font-semibold btn-sunrise rounded-xl shadow-sm transition-all cursor-pointer text-white"
               >
-                <Headphones className="w-4 h-4" />
-                <span>Chant Selected Shloka</span>
+                {isSelectedPlaying ? <Pause className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
+                <span>{isSelectedPlaying ? 'Pause Chanting' : isSelectedActive ? 'Resume Chanting' : 'Chant Selected Shloka'}</span>
               </button>
 
               <button
@@ -79,14 +82,14 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-stone-800 dark:text-stone-200 bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 border border-stone-200 dark:border-stone-700 rounded-xl transition-all cursor-pointer shadow-xs"
               >
                 <Bell className="w-3.5 h-3.5 text-stone-500" />
-                <span>Sound Tibetan Temple Bell</span>
+                <span>Ring Temple Bell</span>
               </button>
             </div>
           </div>
 
           <div className="lg:col-span-5 relative min-h-[240px] lg:min-h-full">
             <img
-              src="/src/assets/images/sacred_shloka_lotus_1793604263024.jpg"
+              src="/images/sacred_shloka_lotus_1793604263024.jpg"
               alt="Sacred golden lotus mandala engraved in limestone"
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover rounded-b-3xl lg:rounded-b-none lg:rounded-r-3xl"
@@ -97,7 +100,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
 
       {/* Main Focus: Active Shloka Recitation & Japa Mala Sanctuary */}
       {activeShloka && (
-        <section className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-10 shadow-sm transition-all">
+        <section className="glass-card border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-10 shadow-sm transition-all">
           <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start justify-between">
             {/* Left: Devanagari / Telugu / English Script & Translation */}
             <div className="flex-1 space-y-6">
@@ -118,7 +121,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                       onClick={() => setScriptLang('english')}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         scriptLang === 'english'
-                          ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                          ? 'btn-sunrise shadow-xs text-white'
                           : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                       }`}
                     >
@@ -128,7 +131,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                       onClick={() => setScriptLang('telugu')}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         scriptLang === 'telugu'
-                          ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                          ? 'btn-sunrise shadow-xs text-white'
                           : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                       }`}
                     >
@@ -138,7 +141,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                       onClick={() => setScriptLang('sanskrit')}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         scriptLang === 'sanskrit'
-                          ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                          ? 'btn-sunrise shadow-xs text-white'
                           : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                       }`}
                     >
@@ -161,9 +164,9 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
               </div>
 
               {/* Primary Sacred Script Canvas (Switches based on English / Telugu / Sanskrit) */}
-              <div className="p-7 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-center shadow-xs">
+              <div className="p-7 rounded-2xl bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-stone-800/70 dark:to-stone-800/40 border border-amber-200/70 dark:border-stone-700 text-center shadow-xs">
                 {scriptLang === 'telugu' ? (
-                  <div className="font-serif text-xl sm:text-2xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
+                  <div className="font-telugu text-xl sm:text-2xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
                     {activeShloka.telugu}
                   </div>
                 ) : scriptLang === 'english' ? (
@@ -195,7 +198,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                   <div className="text-[11px] font-semibold text-stone-600 dark:text-stone-400 uppercase tracking-wider">
                     Telugu Script (తెలుగు లిపి)
                   </div>
-                  <div className="text-sm font-serif text-stone-800 dark:text-stone-200 leading-relaxed">
+                  <div className="text-sm font-telugu text-stone-800 dark:text-stone-200 leading-relaxed">
                     {activeShloka.telugu}
                   </div>
                 </div>
@@ -212,7 +215,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
               </div>
 
               {/* Spiritual Essence */}
-              <div className="p-4 rounded-xl bg-stone-100/70 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60">
+              <div className="p-4 rounded-xl bg-gradient-to-r from-teal-50 to-emerald-50 dark:from-stone-800/50 dark:to-stone-800/50 border border-teal-200/70 dark:border-stone-700/60">
                 <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
                   Inner Essence &amp; Energy Alignment:
                 </div>
@@ -225,15 +228,20 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                 <button
                   onClick={() => onPlayShloka(activeShloka)}
                   className={`inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
-                    isSelectedPlaying
-                      ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-sm'
+                    isSelectedActive
+                      ? 'btn-sunrise shadow-sm text-white'
                       : 'bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700 border border-stone-200 dark:border-stone-700'
                   }`}
                 >
                   {isSelectedPlaying ? (
                     <>
                       <Pause className="w-4 h-4" />
-                      <span>Chanting in Progress...</span>
+                      <span>Pause Chanting</span>
+                    </>
+                  ) : isSelectedActive ? (
+                    <>
+                      <Play className="w-4 h-4" />
+                      <span>Resume Chanting</span>
                     </>
                   ) : (
                     <>
@@ -246,7 +254,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
             </div>
 
             {/* Right: Interactive Japa Mala Counter */}
-            <div className="w-full lg:w-80 p-6 rounded-3xl bg-stone-50/80 dark:bg-stone-850 border border-stone-200/90 dark:border-stone-700/80 flex flex-col items-center justify-between space-y-6 shadow-xs">
+            <div className="w-full lg:w-80 p-6 rounded-3xl bg-gradient-to-b from-rose-50 via-orange-50 to-amber-50 dark:from-stone-850 dark:to-stone-850 border border-rose-200/70 dark:border-stone-700/80 flex flex-col items-center justify-between space-y-6 shadow-xs">
               <div className="text-center">
                 <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">
                   Japa Mala Counter
@@ -261,8 +269,8 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                 <svg className="w-full h-full transform -rotate-90">
                   <defs>
                     <linearGradient id="malaProgressGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#8C734B" />
-                      <stop offset="100%" stopColor="#8A5A62" />
+                      <stop offset="0%" stopColor="#F59E0B" />
+                      <stop offset="100%" stopColor="#EC6A9C" />
                     </linearGradient>
                   </defs>
                   <circle
@@ -304,7 +312,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
               {/* Bead Increment Tap Action */}
               <button
                 onClick={onIncrementRepetition}
-                className="w-full py-3.5 px-4 rounded-2xl bg-stone-900 hover:bg-stone-800 text-stone-100 dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-900 font-semibold text-sm shadow-xs active:scale-98 transition-all cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-2xl btn-sunrise font-semibold text-sm shadow-xs active:scale-98 transition-all cursor-pointer text-white"
               >
                 Tap Bead (+1 Japa)
               </button>
@@ -329,7 +337,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                       onClick={() => onSetTargetRepetitions(count)}
                       className={`py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                         targetRepetitions === count
-                          ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 border-stone-900 dark:border-stone-100 shadow-xs'
+                          ? 'btn-sunrise border-transparent shadow-xs text-white'
                           : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50'
                       }`}
                     >
@@ -364,8 +372,8 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                 onClick={() => setSelectedShlokaId(s.id)}
                 className={`text-left p-5 rounded-2xl border transition-all cursor-pointer ${
                   isCurrent
-                    ? 'bg-stone-100/90 dark:bg-stone-800/90 border-stone-400 dark:border-stone-500 shadow-sm ring-1 ring-stone-400/40'
-                    : 'bg-white dark:bg-stone-900/60 border-stone-200/90 dark:border-stone-800/90 hover:border-stone-300 dark:hover:border-stone-700'
+                    ? 'bg-amber-50/90 dark:bg-stone-800/90 border-amber-300 dark:border-stone-500 shadow-md ring-2 ring-amber-300/60'
+                    : 'glass-card border-stone-200/90 dark:border-stone-800/90 hover:border-stone-300 dark:hover:border-stone-700'
                 }`}
               >
                 <div className="font-serif font-semibold text-stone-900 dark:text-stone-100 text-base">

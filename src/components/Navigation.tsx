@@ -23,7 +23,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   onOpenMobileModal,
 }) => {
   return (
-    <header className="sticky top-0 z-40 bg-stone-50/95 dark:bg-stone-950/95 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800/80 transition-colors">
+    <header className="sticky top-0 z-40 bg-white/55 dark:bg-stone-950/70 backdrop-blur-xl border-b border-white/60 dark:border-stone-800/80 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         {/* Zone 1: Brand Wordmark (Serene, elegant typography) */}
         <button
@@ -31,7 +31,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 rounded-sm"
         >
           <span className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-stone-50 whitespace-nowrap shrink-0 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-amber-700/80 dark:bg-amber-400/80 inline-block" />
+            <span className="w-2 h-2 rounded-full bg-gradient-to-br from-amber-400 to-rose-400 inline-block" />
             <span>Prana Sanctuary</span>
           </span>
         </button>
@@ -42,7 +42,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             onClick={() => setActiveTab('affirmations')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
               activeTab === 'affirmations'
-                ? 'text-stone-900 dark:text-stone-100 border-amber-800 dark:border-amber-300 font-semibold'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
                 : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -53,7 +53,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             onClick={() => setActiveTab('shlokas')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
               activeTab === 'shlokas'
-                ? 'text-stone-900 dark:text-stone-100 border-amber-800 dark:border-amber-300 font-semibold'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
                 : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -64,7 +64,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             onClick={() => setActiveTab('stotras')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
               activeTab === 'stotras'
-                ? 'text-stone-900 dark:text-stone-100 border-amber-800 dark:border-amber-300 font-semibold'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
                 : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -75,7 +75,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             onClick={() => setActiveTab('dashboard')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
               activeTab === 'dashboard'
-                ? 'text-stone-900 dark:text-stone-100 border-amber-800 dark:border-amber-300 font-semibold'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
                 : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -86,7 +86,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             onClick={() => setActiveTab('favorites')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
               activeTab === 'favorites'
-                ? 'text-stone-900 dark:text-stone-100 border-amber-800 dark:border-amber-300 font-semibold'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
                 : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -139,7 +139,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
           <button
             onClick={onOpenBreathing}
-            className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-stone-100 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold btn-sunrise rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer text-white"
           >
             Mindful Pause
           </button>
@@ -147,12 +147,12 @@ export const Navigation: React.FC<NavigationProps> = ({
       </div>
 
       {/* Mobile Tab Navigation Bar */}
-      <div className="md:hidden flex items-center justify-around border-t border-stone-200/80 dark:border-stone-800/80 px-1 py-2 bg-stone-100/95 dark:bg-stone-900/95 overflow-x-auto no-scrollbar">
+      <div className="md:hidden flex items-center justify-around border-t border-stone-200/80 dark:border-stone-800/80 px-1 py-2 bg-white/40 dark:bg-stone-900/70 overflow-x-auto no-scrollbar">
         <button
           onClick={() => setActiveTab('affirmations')}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
             activeTab === 'affirmations'
-              ? 'bg-stone-200 dark:bg-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
               : 'text-stone-600 dark:text-stone-400'
           }`}
         >
@@ -162,7 +162,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           onClick={() => setActiveTab('shlokas')}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
             activeTab === 'shlokas'
-              ? 'bg-stone-200 dark:bg-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
               : 'text-stone-600 dark:text-stone-400'
           }`}
         >
@@ -172,7 +172,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           onClick={() => setActiveTab('stotras')}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
             activeTab === 'stotras'
-              ? 'bg-stone-200 dark:bg-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
               : 'text-stone-600 dark:text-stone-400'
           }`}
         >
@@ -182,7 +182,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           onClick={() => setActiveTab('dashboard')}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
             activeTab === 'dashboard'
-              ? 'bg-stone-200 dark:bg-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
               : 'text-stone-600 dark:text-stone-400'
           }`}
         >
@@ -192,7 +192,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           onClick={() => setActiveTab('favorites')}
           className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
             activeTab === 'favorites'
-              ? 'bg-stone-200 dark:bg-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
               : 'text-stone-600 dark:text-stone-400'
           }`}
         >

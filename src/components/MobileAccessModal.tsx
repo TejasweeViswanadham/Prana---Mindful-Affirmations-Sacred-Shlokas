@@ -44,7 +44,7 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-xl bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs">
+            <div className="p-2.5 rounded-xl btn-sunrise shadow-xs text-white">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
@@ -126,7 +126,7 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
             />
             <button
               onClick={handleCopyLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-stone-100 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200 rounded-xl shadow-xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold btn-sunrise rounded-xl shadow-xs transition-all cursor-pointer text-white"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>

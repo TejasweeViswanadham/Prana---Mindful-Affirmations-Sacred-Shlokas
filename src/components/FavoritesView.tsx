@@ -18,6 +18,7 @@ interface FavoritesViewProps {
   favoriteStotras?: Stotram[];
   currentTrackId: string | null;
   isPlaying: boolean;
+  isPaused: boolean;
   onPlayTrack: (item: Affirmation | Shloka | Stotram, type: 'affirmation' | 'shloka' | 'stotram') => void;
   onRemoveFavorite: (id: string) => void;
   onPlayAllFavorites: () => void;
@@ -29,6 +30,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   favoriteStotras = [],
   currentTrackId,
   isPlaying,
+  isPaused,
   onPlayTrack,
   onRemoveFavorite,
   onPlayAllFavorites,
@@ -55,7 +57,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
         {totalCount > 0 && (
           <button
             onClick={onPlayAllFavorites}
-            className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold text-stone-100 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200 rounded-xl shadow-sm transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold btn-sunrise rounded-xl shadow-sm transition-all cursor-pointer text-white"
           >
             <Headphones className="w-4 h-4" />
             <span>Play All Saved ({totalCount})</span>
@@ -89,7 +91,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {favoriteStotras.map((stotra) => {
-                  const isThisPlaying = currentTrackId === stotra.id && isPlaying;
+                  const isThisActive = currentTrackId === stotra.id && (isPlaying || isPaused);
+                  const isThisPlaying = isThisActive && isPlaying;
                   return (
                     <article
                       key={stotra.id}
@@ -98,7 +101,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                       <div>
                         <div className="flex items-center justify-between text-xs text-stone-600 dark:text-stone-400">
                           <span className="font-semibold text-stone-800 dark:text-stone-200">{stotra.title}</span>
-                          <span className="font-serif italic">{stotra.teluguTitle}</span>
+                          <span className="font-telugu">{stotra.teluguTitle}</span>
                         </div>
                         <p className="mt-2 text-xs text-stone-600 dark:text-stone-400 line-clamp-2">
                           {stotra.englishMeaning || stotra.significance}
@@ -115,12 +118,12 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                           onClick={() => onPlayTrack(stotra, 'stotram')}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                             isThisPlaying
-                              ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900'
+                              ? 'btn-sunrise text-white'
                               : 'bg-stone-200 dark:bg-stone-800 text-stone-800 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-700'
                           }`}
                         >
                           {isThisPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                          <span>{isThisPlaying ? 'Chanting...' : 'Chant Stotram'}</span>
+                          <span>{isThisPlaying ? 'Pause' : isThisActive ? 'Resume' : 'Chant Stotram'}</span>
                         </button>
 
                         <button
@@ -152,7 +155,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {favoriteShlokas.map((shloka) => {
-                  const isThisPlaying = currentTrackId === shloka.id && isPlaying;
+                  const isThisActive = currentTrackId === shloka.id && (isPlaying || isPaused);
+                  const isThisPlaying = isThisActive && isPlaying;
                   return (
                     <article
                       key={shloka.id}
@@ -176,12 +180,12 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                           onClick={() => onPlayTrack(shloka, 'shloka')}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                             isThisPlaying
-                              ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900'
+                              ? 'btn-sunrise text-white'
                               : 'bg-stone-200 dark:bg-stone-800 text-stone-800 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-700'
                           }`}
                         >
                           {isThisPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                          <span>{isThisPlaying ? 'Chanting...' : 'Chant Aloud'}</span>
+                          <span>{isThisPlaying ? 'Pause' : isThisActive ? 'Resume' : 'Chant Aloud'}</span>
                         </button>
 
                         <button
@@ -213,7 +217,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {favoriteAffirmations.map((aff) => {
-                  const isThisPlaying = currentTrackId === aff.id && isPlaying;
+                  const isThisActive = currentTrackId === aff.id && (isPlaying || isPaused);
+                  const isThisPlaying = isThisActive && isPlaying;
                   return (
                     <article
                       key={aff.id}
@@ -233,12 +238,12 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                           onClick={() => onPlayTrack(aff, 'affirmation')}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                             isThisPlaying
-                              ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900'
+                              ? 'btn-sunrise text-white'
                               : 'bg-stone-200 dark:bg-stone-800 text-stone-800 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-700'
                           }`}
                         >
                           {isThisPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                          <span>{isThisPlaying ? 'Speaking...' : 'Listen'}</span>
+                          <span>{isThisPlaying ? 'Pause' : isThisActive ? 'Resume' : 'Listen'}</span>
                         </button>
 
                         <button

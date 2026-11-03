@@ -129,7 +129,6 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
     } else {
       setIsSpeakingPrompt(true);
       soundEngine.speak(currentPrompt, {
-        rate: 0.82,
         onEnd: () => setIsSpeakingPrompt(false),
         onError: () => setIsSpeakingPrompt(false),
       });
@@ -182,7 +181,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
   });
 
   return (
-    <div className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 transition-all">
+    <div className="glass-card border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 transition-all">
       {/* Component Header with Mode Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200/80 dark:border-stone-800/80 pb-4">
         <div>
@@ -204,7 +203,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
             onClick={() => setActiveTab('write')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
               activeTab === 'write'
-                ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                ? 'btn-sunrise shadow-xs text-white'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -215,7 +214,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
             onClick={() => setActiveTab('history')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
               activeTab === 'history'
-                ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                ? 'btn-sunrise shadow-xs text-white'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
             }`}
           >
@@ -328,7 +327,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
                     onClick={() => setMoodRating(lvl as MoodRating)}
                     className={`py-2 text-xs font-serif font-bold rounded-xl border transition-all cursor-pointer ${
                       moodRating === lvl
-                        ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 border-stone-900 dark:border-stone-100 shadow-xs'
+                        ? 'btn-sunrise text-white border-transparent shadow-xs'
                         : 'bg-white dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50'
                     }`}
                   >
@@ -350,7 +349,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
                     onClick={() => handleToggleTag(tag)}
                     className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors cursor-pointer ${
                       selectedTags.includes(tag)
-                        ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 border-stone-900 dark:border-stone-100'
+                        ? 'btn-sunrise text-white border-transparent'
                         : 'bg-white dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:bg-stone-50'
                     }`}
                   >
@@ -371,7 +370,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
             <button
               type="submit"
               disabled={saveSuccess || !journalContent.trim()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-bold text-stone-100 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200 rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-bold btn-sunrise rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50 text-white"
             >
               {saveSuccess ? (
                 <>

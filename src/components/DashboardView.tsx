@@ -113,7 +113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-10 pb-28">
       {/* Header Banner with Soothing Sanctuary Aesthetic */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 sm:p-8 rounded-3xl bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 sm:p-8 rounded-3xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stone-600 dark:text-stone-400 uppercase tracking-wider">
             <Sparkles className="w-4 h-4 text-stone-500" />
@@ -141,7 +141,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <button
             onClick={() => setShowReflectionForm(!showReflectionForm)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-stone-50 dark:text-stone-900 bg-stone-900 dark:bg-stone-100 hover:bg-stone-800 dark:hover:bg-stone-200 rounded-xl shadow-xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold btn-sunrise rounded-xl shadow-xs transition-all cursor-pointer text-white"
           >
             <Plus className="w-4 h-4" />
             <span>{showReflectionForm ? 'Close Reflection' : 'Daily Check-In & Glow'}</span>
@@ -151,7 +151,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Quick Daily Reflection Form (Drawer / Card) */}
       {showReflectionForm && (
-        <section className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/90 dark:border-stone-800/90 rounded-3xl p-6 sm:p-8 shadow-md transition-all">
+        <section className="glass-card border border-stone-200/90 dark:border-stone-800/90 rounded-3xl p-6 sm:p-8 shadow-md transition-all">
           <form onSubmit={handleSaveForm} className="space-y-6">
             <div className="flex items-center justify-between border-b border-stone-200/80 dark:border-stone-800/80 pb-4">
               <div>
@@ -188,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => setMoodRating(item.score)}
                     className={`p-3 text-center rounded-2xl border transition-all cursor-pointer ${
                       moodRating === item.score
-                        ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 font-semibold shadow-xs border-transparent scale-102'
+                        ? 'btn-sunrise text-white font-semibold shadow-xs border-transparent scale-102'
                         : 'bg-stone-50 dark:bg-stone-800/80 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:border-stone-400'
                     }`}
                   >
@@ -212,7 +212,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => handleToggleTag(tag)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
                       selectedTags.includes(tag)
-                        ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 border-transparent shadow-2xs'
+                        ? 'btn-sunrise text-white border-transparent shadow-2xs'
                         : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-700'
                     }`}
                   >
@@ -310,7 +310,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="submit"
                 disabled={savedSuccess}
-                className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold text-stone-50 dark:text-stone-900 bg-stone-900 dark:bg-stone-100 hover:bg-stone-800 dark:hover:bg-stone-200 rounded-xl shadow-xs transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold btn-sunrise text-white rounded-xl shadow-xs transition-all cursor-pointer"
               >
                 {savedSuccess ? (
                   <>
@@ -332,7 +332,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Soothing Metric KPI Summary Cards */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Average Resonance */}
-        <div className="p-5 rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
+        <div className="p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-600 dark:text-stone-400 font-semibold">Average Resonance</span>
             <Sparkles className="w-4 h-4 text-stone-400" />
@@ -347,7 +347,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 2: Mindful Minutes */}
-        <div className="p-5 rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
+        <div className="p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-600 dark:text-stone-400 font-semibold">Mindful Presence</span>
             <Sun className="w-4 h-4 text-stone-400" />
@@ -362,7 +362,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 3: Affirmations Spoken */}
-        <div className="p-5 rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
+        <div className="p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-600 dark:text-stone-400 font-semibold">Affirmations Recited</span>
             <Flame className="w-4 h-4 text-stone-400" />
@@ -377,7 +377,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 4: Vedic Shlokas */}
-        <div className="p-5 rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
+        <div className="p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-600 dark:text-stone-400 font-semibold">Sacred Chants</span>
             <Compass className="w-4 h-4 text-stone-400" />
@@ -393,7 +393,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* D3-Based Emotional Progress Line Chart for Past 30 Days */}
-      <section className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xs">
+      <section className="glass-card border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-xl font-serif font-medium text-stone-900 dark:text-stone-100 flex items-center gap-2">
@@ -412,7 +412,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => setTimeRange(r)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                   timeRange === r
-                    ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-2xs'
+                    ? 'btn-sunrise text-white shadow-2xs'
                     : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                 }`}
               >
@@ -448,7 +448,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Two Column Grid: Top Feelings Distribution & Recent Intentions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left: Top Feelings Distribution */}
-        <section className="lg:col-span-5 bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 space-y-4 shadow-2xs">
+        <section className="lg:col-span-5 glass-card border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 space-y-4 shadow-2xs">
           <div>
             <h4 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100 flex items-center gap-2">
               <Heart className="w-4 h-4 text-stone-500" />
@@ -501,7 +501,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
 
         {/* Right: Chronological Reflection Timeline */}
-        <section className="lg:col-span-7 bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 space-y-4 shadow-2xs">
+        <section className="lg:col-span-7 glass-card border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 space-y-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-base font-serif font-medium text-stone-900 dark:text-stone-100 flex items-center gap-2">

@@ -38,7 +38,7 @@ export const GRAND_STOTRAS: Stotram[] = [
       },
       {
         verseNumber: 4,
-        devanagari: 'बाह्वन्तरे मधुजितः श्रितकौस्तुभे या हारावलीव हरिनीलमयी विभाति । कामप्रदा भगवतोऽपि कटाक्षमाला कल्याणमावहतు मे कमलालयायाः ॥ ४ ॥',
+        devanagari: 'बाह्वन्तरे मधुजितः श्रितकौस्तुभे या हारावलीव हरिनीलमयी विभाति । कामप्रदा भगवतोऽपि कटाक्षमाला कल्याणमावहतु मे कमलालयायाः ॥ ४ ॥',
         telugu: 'బాహ్వంతరే మధుజితః శ్రితకౌస్తుభే యా హారావలీవ హరినీలమయీ విభాతి । కామప్రదా భగవతోఽపి కటాక్షమాలా కళ్యాణమావహతు మే కమలాలయాయాః ॥ 4 ॥',
         transliteration: 'Bāhv-antare madhu-jitaḥ śrita-kaustubhe yā hārāvalīva hari-nīlamayī vibhāti | Kāma-pradā bhagavato\'pi kaṭākṣa-mālā kalyāṇam-āvahatu me kamalālayāyāḥ || 4 ||',
         englishMeaning: 'Resting on the broad chest of Lord Vishnu adorned by the shining Kaustubha gem, Her glance shines like a glistening necklace of blue sapphires, fulfilling even the divine wishes of Bhagavan Himself. May that gracious sidelong glance of She who dwells in the sacred lotus bring supreme auspiciousness into my home.'

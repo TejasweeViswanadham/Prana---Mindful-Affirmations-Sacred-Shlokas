@@ -1,14 +1,35 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv, type Plugin} from 'vite';
+import {ttsMiddleware} from './server/tts.ts';
 
-export default defineConfig(() => {
+/** Serves the Gemini voice API (/api/tts) from the dev and preview servers. */
+function geminiTtsApi(): Plugin {
   return {
-    plugins: [react(), tailwindcss()],
+    name: 'prana-gemini-tts',
+    configureServer(server) {
+      server.middlewares.use(ttsMiddleware());
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(ttsMiddleware());
+    },
+  };
+}
+
+export default defineConfig(({mode}) => {
+  // Make GEMINI_API_KEY from .env / .env.local available to the server-side
+  // TTS handler only. It is NOT exposed to the browser bundle.
+  const env = loadEnv(mode, process.cwd(), '');
+  for (const key of ['GEMINI_API_KEY', 'GEMINI_TTS_MODEL', 'GEMINI_TTS_MAX_RPM']) {
+    if (env[key] && !process.env[key]) process.env[key] = env[key];
+  }
+
+  return {
+    plugins: [react(), tailwindcss(), geminiTtsApi()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

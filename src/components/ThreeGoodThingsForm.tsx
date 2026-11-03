@@ -174,7 +174,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
   const isFormValid = item1.trim().length > 0 && item2.trim().length > 0 && item3.trim().length > 0;
 
   return (
-    <section className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 shadow-2xs transition-all duration-300">
+    <section className="glass-card border border-stone-200/80 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 shadow-2xs transition-all duration-300">
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-stone-800/80">
         <div>
@@ -200,7 +200,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                 onClick={() => { setActiveTab('write'); setIsExpanded(true); }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                   activeTab === 'write'
-                    ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-2xs'
+                    ? 'btn-sunrise shadow-2xs text-white'
                     : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                 }`}
               >
@@ -211,7 +211,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                 onClick={() => { setActiveTab('recent'); setIsExpanded(true); }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                   activeTab === 'recent'
-                    ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-2xs'
+                    ? 'btn-sunrise text-white shadow-2xs'
                     : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                 }`}
               >
@@ -405,7 +405,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                     onClick={() => setMoodRating(item.lvl)}
                     className={`p-2 text-center rounded-xl border transition-all cursor-pointer ${
                       moodRating === item.lvl
-                        ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 font-bold shadow-2xs border-transparent'
+                        ? 'btn-sunrise font-bold shadow-2xs border-transparent text-white'
                         : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:border-stone-400'
                     }`}
                   >
@@ -429,7 +429,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                     onClick={() => handleToggleTag(tag)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors cursor-pointer ${
                       selectedTags.includes(tag)
-                        ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 border-transparent shadow-2xs'
+                        ? 'btn-sunrise border-transparent shadow-2xs text-white'
                         : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:border-stone-400'
                     }`}
                   >
@@ -465,7 +465,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                 className={`inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer ${
                   !isFormValid
                     ? 'bg-stone-300 text-stone-500 dark:bg-stone-800 dark:text-stone-600 cursor-not-allowed'
-                    : 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 hover:bg-stone-800 dark:hover:bg-stone-200'
+                    : 'btn-sunrise text-white'
                 }`}
               >
                 {savedSuccess ? (

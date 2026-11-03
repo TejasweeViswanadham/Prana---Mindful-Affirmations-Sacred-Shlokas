@@ -55,7 +55,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
     svg.selectAll('*').remove();
 
     const { width, height } = dimensions;
-    const margin = { top: 30, right: 35, bottom: 45, left: 50 };
+    const margin = { top: 30, right: 35, bottom: 45, left: 96 };
     const innerWidth = width - margin.left - margin.right;
     const innerHeight = height - margin.top - margin.bottom;
 
@@ -77,9 +77,9 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       .attr('x2', '100%')
       .attr('y2', '0%');
 
-    lineGradient.append('stop').attr('offset', '0%').attr('stop-color', '#4D6D5A'); // Muted sage peace
-    lineGradient.append('stop').attr('offset', '50%').attr('stop-color', '#8C734B'); // Warm honey abundance
-    lineGradient.append('stop').attr('offset', '100%').attr('stop-color', '#8A5A62'); // Dusty rose glow
+    lineGradient.append('stop').attr('offset', '0%').attr('stop-color', '#2BA59A'); // Muted sage peace
+    lineGradient.append('stop').attr('offset', '50%').attr('stop-color', '#F59E0B'); // Warm honey abundance
+    lineGradient.append('stop').attr('offset', '100%').attr('stop-color', '#EC6A9C'); // Dusty rose glow
 
     // 2. Area Under Curve Gradient with soft subtle opacity
     const areaGradient = defs
@@ -90,9 +90,9 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       .attr('x2', '0%')
       .attr('y2', '100%');
 
-    areaGradient.append('stop').attr('offset', '0%').attr('stop-color', '#8A5A62').attr('stop-opacity', 0.10);
-    areaGradient.append('stop').attr('offset', '50%').attr('stop-color', '#8C734B').attr('stop-opacity', 0.05);
-    areaGradient.append('stop').attr('offset', '100%').attr('stop-color', '#4D6D5A').attr('stop-opacity', 0.00);
+    areaGradient.append('stop').attr('offset', '0%').attr('stop-color', '#EC6A9C').attr('stop-opacity', 0.22);
+    areaGradient.append('stop').attr('offset', '50%').attr('stop-color', '#F59E0B').attr('stop-opacity', 0.10);
+    areaGradient.append('stop').attr('offset', '100%').attr('stop-color', '#2BA59A').attr('stop-opacity', 0.00);
 
     // Scales
     const xScale = d3
@@ -144,7 +144,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       .attr('y1', avgY)
       .attr('x2', innerWidth)
       .attr('y2', avgY)
-      .attr('stroke', '#8C734B')
+      .attr('stroke', '#F59E0B')
       .attr('stroke-width', 1.2)
       .attr('stroke-dasharray', '5 5')
       .attr('stroke-opacity', 0.6);
@@ -191,7 +191,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       const cy = yScale(d.moodRating);
 
       // Harmonious earth tones based on score
-      const dotColor = d.moodRating >= 5 ? '#8A5A62' : d.moodRating === 4 ? '#8C734B' : '#4D6D5A';
+      const dotColor = d.moodRating >= 5 ? '#EC6A9C' : d.moodRating === 4 ? '#F59E0B' : '#2BA59A';
 
       g.append('circle')
         .attr('cx', cx)
@@ -267,15 +267,15 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
         {/* Legend: Peace, Abundance, Glow */}
         <div className="flex items-center gap-4 text-xs font-medium text-stone-600 dark:text-stone-400">
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#4D6D5A]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#2BA59A]" />
             <span>Tranquil Peace</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#8C734B]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
             <span>Golden Abundance</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#8A5A62]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#EC6A9C]" />
             <span>Beauty &amp; Radiance</span>
           </div>
         </div>
@@ -306,7 +306,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
               <span className="font-semibold text-stone-900 dark:text-stone-100 font-mono">
                 {hoveredPoint.reflection.date}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold btn-sunrise shadow-xs text-white">
                 {hoveredPoint.reflection.moodRating}.0 / 5
               </span>
             </div>

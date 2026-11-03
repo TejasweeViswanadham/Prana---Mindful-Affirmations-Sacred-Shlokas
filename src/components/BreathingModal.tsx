@@ -200,7 +200,7 @@ export const BreathingModal: React.FC<BreathingModalProps> = ({
               }
               setIsActive(!isActive);
             }}
-            className="px-6 py-2.5 rounded-lg bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 font-semibold text-xs shadow-md hover:bg-stone-800 dark:hover:bg-white transition-colors cursor-pointer"
+            className="px-6 py-2.5 rounded-lg btn-sunrise font-semibold text-xs shadow-md transition-colors cursor-pointer text-white"
           >
             {isActive ? 'Pause Breathwork' : 'Begin Breathing'}
           </button>

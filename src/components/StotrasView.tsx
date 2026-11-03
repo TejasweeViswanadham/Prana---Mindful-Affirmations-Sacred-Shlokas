@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Play, 
   Pause, 
@@ -21,6 +21,8 @@ interface StotrasViewProps {
   stotras: Stotram[];
   currentTrackId: string | null;
   isPlaying: boolean;
+  isPaused: boolean;
+  activeVerseIndex: number | null;
   onPlayStotram: (item: Stotram, verseIndex?: number) => void;
   onToggleFavorite: (id: string) => void;
   currentRepetition: number;
@@ -34,6 +36,8 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   stotras,
   currentTrackId,
   isPlaying,
+  isPaused,
+  activeVerseIndex,
   onPlayStotram,
   onToggleFavorite,
   currentRepetition,
@@ -48,13 +52,20 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   const [selectedVerseNumber, setSelectedVerseNumber] = useState<number>(1);
 
   const activeStotram = stotras.find(s => s.id === selectedStotramId) || stotras[0];
-  const isSelectedPlaying = currentTrackId === activeStotram?.id && isPlaying;
+  const isSelectedActive = currentTrackId === activeStotram?.id && (isPlaying || isPaused);
+  const isSelectedPlaying = isSelectedActive && isPlaying;
 
   const filteredStotras = categoryFilter === 'all' 
     ? stotras 
     : stotras.filter(s => s.category === categoryFilter);
 
   const progressPercent = Math.min(100, Math.round((currentRepetition / targetRepetitions) * 100));
+
+  // Keep the verse being chanted in view so the listener can read along
+  useEffect(() => {
+    if (!isPlaying || activeVerseIndex === null) return;
+    document.querySelector('article[aria-current="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeVerseIndex, isPlaying]);
 
   const getCategoryBadge = (cat: Stotram['category']) => {
     switch (cat) {
@@ -74,12 +85,12 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   return (
     <div className="space-y-10 pb-28">
       {/* Header Banner: Auspicious Vedic Stotram Sanctuary */}
-      <section className="relative overflow-hidden rounded-3xl border border-stone-200/90 dark:border-stone-800/80 bg-white/95 dark:bg-stone-900/90 shadow-xs transition-colors">
+      <section className="relative overflow-hidden rounded-3xl border border-stone-200/90 dark:border-stone-800/80 glass-card shadow-xs transition-colors">
         <div className="p-6 sm:p-10 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-400 tracking-wider uppercase">
-                <Crown className="w-4 h-4 text-stone-500" />
+                <Crown className="w-4 h-4 text-amber-500" />
                 <span>Maha Stotras, Kavachas &amp; Hymns</span>
               </div>
               <h1 className="mt-2 text-3xl sm:text-4xl font-serif font-medium tracking-tight text-stone-900 dark:text-stone-50 text-balance leading-tight">
@@ -100,7 +111,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                   onClick={() => setScriptLang('english')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     scriptLang === 'english'
-                      ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                      ? 'btn-sunrise shadow-xs text-white'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                   }`}
                 >
@@ -110,7 +121,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                   onClick={() => setScriptLang('telugu')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     scriptLang === 'telugu'
-                      ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                      ? 'btn-sunrise shadow-xs text-white'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                   }`}
                 >
@@ -120,7 +131,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                   onClick={() => setScriptLang('sanskrit')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     scriptLang === 'sanskrit'
-                      ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                      ? 'btn-sunrise shadow-xs text-white'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                   }`}
                 >
@@ -141,10 +152,17 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
             ].map(cat => (
               <button
                 key={cat.id}
-                onClick={() => setCategoryFilter(cat.id as any)}
+                onClick={() => {
+                  setCategoryFilter(cat.id as typeof categoryFilter);
+                  // Show a stotram from the chosen category instead of leaving an unrelated one open
+                  const inCategory = cat.id === 'all' ? stotras : stotras.filter(s => s.category === cat.id);
+                  if (inCategory.length && !inCategory.some(s => s.id === selectedStotramId)) {
+                    setSelectedStotramId(inCategory[0].id);
+                  }
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap transition-colors cursor-pointer ${
                   categoryFilter === cat.id
-                    ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-xs'
+                    ? 'btn-sunrise shadow-xs text-white'
                     : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700'
                 }`}
               >
@@ -157,7 +175,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
       {/* Main Focus: Active Stotram Sanctuary Section */}
       {activeStotram && (
-        <section className="bg-white/95 dark:bg-stone-900/90 border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 transition-all">
+        <section className="glass-card border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 transition-all">
           {/* Header Row */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-stone-200/80 dark:border-stone-800/80 pb-6">
             <div className="space-y-1">
@@ -185,14 +203,19 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                 onClick={() => onPlayStotram(activeStotram)}
                 className={`inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
                   isSelectedPlaying
-                    ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 shadow-sm'
-                    : 'bg-stone-900 hover:bg-stone-800 text-stone-100 dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-900 shadow-xs'
+                    ? 'btn-sunrise shadow-sm text-white'
+                    : 'btn-sunrise shadow-xs text-white'
                 }`}
               >
                 {isSelectedPlaying ? (
                   <>
                     <Pause className="w-4 h-4" />
-                    <span>Chanting Active...</span>
+                    <span>Pause Chanting</span>
+                  </>
+                ) : isSelectedActive ? (
+                  <>
+                    <Play className="w-4 h-4" />
+                    <span>Resume Chanting</span>
                   </>
                 ) : (
                   <>
@@ -226,7 +249,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
           {/* Spiritual Significance & Phalashruti (Fruit of recitation) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 space-y-1">
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 to-violet-50 dark:from-stone-800/50 dark:to-stone-800/50 border border-violet-200/70 dark:border-stone-700/60 space-y-1">
               <div className="text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-stone-500" />
                 <span>Divine Context &amp; Sacred Origin</span>
@@ -236,7 +259,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 space-y-1">
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-50 to-rose-50 dark:from-stone-800/50 dark:to-stone-800/50 border border-amber-200/70 dark:border-stone-700/60 space-y-1">
               <div className="text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-stone-500" />
                 <span>Phalashruti (Manifestation Blessings)</span>
@@ -274,7 +297,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                   onClick={() => onSetTargetRepetitions(cnt)}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     targetRepetitions === cnt
-                      ? 'bg-stone-900 text-stone-100 dark:bg-stone-100 dark:text-stone-900 border-stone-900 dark:border-stone-100 shadow-xs'
+                      ? 'btn-sunrise border-transparent shadow-xs text-white'
                       : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
                   }`}
                 >
@@ -304,28 +327,39 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
             </div>
 
             <div className="space-y-4">
-              {activeStotram.verses.map((verse) => (
+              {activeStotram.verses.map((verse, vIdx) => {
+                const isVerseActive = isSelectedActive && activeVerseIndex === vIdx;
+                return (
                 <article
                   key={verse.verseNumber}
-                  className="p-6 rounded-2xl bg-stone-50/70 dark:bg-stone-800/40 border border-stone-200/80 dark:border-stone-700/70 space-y-3 transition-all hover:border-stone-400 dark:hover:border-stone-600"
+                  aria-current={isVerseActive ? 'true' : undefined}
+                  className={`p-6 rounded-2xl border space-y-3 transition-all ${
+                    isVerseActive
+                      ? 'bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-stone-800 dark:to-stone-800 border-orange-300 dark:border-amber-500/60 ring-2 ring-orange-200/80 dark:ring-amber-500/30 shadow-md'
+                      : 'bg-white/60 dark:bg-stone-800/40 border-stone-200/80 dark:border-stone-700/70 hover:border-orange-200 dark:hover:border-stone-600'
+                  }`}
                 >
                   <div className="flex items-center justify-between text-xs text-stone-500 pb-2 border-b border-stone-200/60 dark:border-stone-700/60">
-                    <span className="font-semibold text-stone-700 dark:text-stone-300 font-mono">
-                      Verse {verse.verseNumber}
+                    <span className={`font-semibold font-mono ${isVerseActive ? 'text-orange-700 dark:text-amber-300' : 'text-stone-700 dark:text-stone-300'}`}>
+                      {isVerseActive && isPlaying ? '▶ ' : ''}Verse {verse.verseNumber}
                     </span>
 
                     <button
-                      onClick={() => onPlayStotram(activeStotram, verse.verseNumber - 1)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-stone-700 dark:text-stone-300 bg-white dark:bg-stone-800 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
+                      onClick={() => onPlayStotram(activeStotram, vIdx)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                        isVerseActive
+                          ? 'btn-sunrise text-white border-transparent'
+                          : 'text-orange-800 dark:text-stone-300 bg-orange-50 dark:bg-stone-800 border-orange-200 dark:border-stone-700 hover:bg-orange-100 dark:hover:bg-stone-700'
+                      }`}
                     >
-                      <Play className="w-3 h-3 text-stone-600 dark:text-stone-400" />
-                      <span>Chant Verse</span>
+                      {isVerseActive && isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                      <span>{isVerseActive ? (isPlaying ? 'Pause' : 'Resume') : 'Chant Verse'}</span>
                     </button>
                   </div>
 
                   {/* Sacred Verse Text based on Script */}
                   {scriptLang === 'telugu' ? (
-                    <div className="font-serif text-lg sm:text-xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
+                    <div className="font-telugu text-lg sm:text-xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
                       {verse.telugu}
                     </div>
                   ) : scriptLang === 'english' ? (
@@ -340,7 +374,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
                   {/* Secondary Script view */}
                   {scriptLang === 'english' && (
-                    <div className="pt-1 text-xs font-serif text-stone-600 dark:text-stone-400 leading-relaxed">
+                    <div className="pt-1 text-xs font-telugu text-stone-600 dark:text-stone-400 leading-relaxed">
                       {verse.telugu}
                     </div>
                   )}
@@ -361,7 +395,8 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                     </p>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
@@ -388,8 +423,8 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                 onClick={() => setSelectedStotramId(s.id)}
                 className={`text-left p-5 rounded-2xl border transition-all cursor-pointer ${
                   isCurrent
-                    ? 'bg-stone-100/90 dark:bg-stone-800/90 border-stone-400 dark:border-stone-500 shadow-sm ring-1 ring-stone-400/40'
-                    : 'bg-white dark:bg-stone-900/60 border-stone-200/90 dark:border-stone-800/90 hover:border-stone-300 dark:hover:border-stone-700'
+                    ? 'bg-amber-50/90 dark:bg-stone-800/90 border-amber-300 dark:border-stone-500 shadow-md ring-2 ring-amber-300/60'
+                    : 'glass-card border-stone-200/90 dark:border-stone-800/90 hover:border-stone-300 dark:hover:border-stone-700'
                 }`}
               >
                 <div className="flex items-center justify-between">
