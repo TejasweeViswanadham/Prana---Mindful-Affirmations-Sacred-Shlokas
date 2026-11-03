@@ -65,7 +65,9 @@ function getClient(): GoogleGenAI | null {
 }
 
 export function ttsStatus() {
-  return { enabled: getClient() !== null, model: model() };
+  const enabled = getClient() !== null;
+  if (enabled) (['en', 'sa', 'te'] as TtsLang[]).forEach(lang => void listVoices(lang));
+  return { enabled, model: model() };
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +132,8 @@ export class TtsError extends Error {
 
 const recentRequests: number[] = [];
 
-export async function synthesize(req: TtsRequest): Promise<Buffer> {
+/** Validates the request, applies the per-minute cap and builds the Gemini request body. */
+async function prepare(req: TtsRequest, mime: 'audio/wav' | 'audio/l16') {
   const ai = getClient();
   if (!ai) throw new TtsError('Gemini API key is not configured on the server', 503);
   const text = (req.text || '').trim();
@@ -145,30 +148,76 @@ export async function synthesize(req: TtsRequest): Promise<Buffer> {
 
   const voice = await pickVoice(req);
   const language = SPEECH_LANGUAGE[req.lang];
+  const body = {
+    model: model(),
+    input: [
+      {
+        type: 'user_input',
+        content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: styleFor(req) }] }],
+      },
+    ],
+    response_format: { type: 'audio', mime_type: mime, ...(mime === 'audio/l16' ? { sample_rate: SAMPLE_RATE } : {}) },
+    generation_config: { speech_config: [{ voice, ...(language ? { language } : {}) }] },
+  };
+  return { ai, body, voice, text };
+}
 
+function toTtsError(err: unknown): TtsError {
+  if (err instanceof TtsError) return err;
+  const status = (err as { status?: number }).status;
+  const message = (err as Error).message || 'Gemini TTS failed';
+  // Quota / rate limit from Google → tell the client so it can fall back
+  if (status === 429 || /quota|rate limit|resource.?exhausted/i.test(message)) return new TtsError(message, 429);
+  return new TtsError(message, status && status >= 400 && status < 600 ? status : 502);
+}
+
+export const SAMPLE_RATE = 24000;
+
+/** Whole clip at once (WAV). Used for short previews and as a fallback. */
+export async function synthesize(req: TtsRequest): Promise<Buffer> {
+  const { ai, body, voice, text } = await prepare(req, 'audio/wav');
+  const t0 = Date.now();
   try {
-    const interaction = await ai.interactions.create({
-      model: model(),
-      input: [
-        {
-          type: 'user_input',
-          content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: styleFor(req) }] }],
-        },
-      ],
-      response_format: { type: 'audio', mime_type: 'audio/wav' },
-      generation_config: { speech_config: [{ voice, ...(language ? { language } : {}) }] },
-    } as never);
+    const interaction = await ai.interactions.create(body as never);
     const data = (interaction as { output_audio?: { data?: string } }).output_audio?.data;
     if (!data) throw new TtsError('Gemini returned no audio', 502);
+    console.log(`[tts] ${req.lang} ${text.length} chars voice=${voice} total=${Date.now() - t0}ms`);
     return Buffer.from(data, 'base64');
   } catch (err) {
-    if (err instanceof TtsError) throw err;
-    const status = (err as { status?: number }).status;
-    const message = (err as Error).message || 'Gemini TTS failed';
-    // Quota / rate limit from Google → tell the client so it can fall back
-    if (status === 429 || /quota|rate limit|resource.?exhausted/i.test(message)) throw new TtsError(message, 429);
-    throw new TtsError(message, status && status >= 400 && status < 600 ? status : 502);
+    throw toTtsError(err);
   }
+}
+
+/**
+ * Streams raw 16-bit PCM (24 kHz mono) as Gemini generates it, so playback can
+ * start within a second or two instead of waiting for the whole verse.
+ */
+export async function* synthesizeStream(req: TtsRequest): AsyncGenerator<Buffer> {
+  const { ai, body, voice, text } = await prepare(req, 'audio/l16');
+  const t0 = Date.now();
+  let first = 0;
+  let bytes = 0;
+  try {
+    const stream = (await ai.interactions.create({ ...body, stream: true } as never)) as unknown as AsyncIterable<{
+      event_type?: string;
+      delta?: { type?: string; data?: string };
+      error?: { message?: string; code?: number };
+    }>;
+    for await (const ev of stream) {
+      if (ev.event_type === 'error') throw new TtsError(ev.error?.message || 'Gemini stream error', ev.error?.code === 429 ? 429 : 502);
+      if (ev.event_type === 'step.delta' && ev.delta?.type === 'audio' && ev.delta.data) {
+        const chunk = Buffer.from(ev.delta.data, 'base64');
+        if (!first) first = Date.now() - t0;
+        bytes += chunk.length;
+        yield chunk;
+      }
+    }
+  } catch (err) {
+    throw toTtsError(err);
+  }
+  if (!bytes) throw new TtsError('Gemini returned no audio', 502);
+  const seconds = (bytes / 2 / SAMPLE_RATE).toFixed(1);
+  console.log(`[tts] ${req.lang} ${text.length} chars voice=${voice} first-audio=${first}ms total=${Date.now() - t0}ms audio=${seconds}s`);
 }
 
 // ---------------------------------------------------------------------------
@@ -210,6 +259,26 @@ export function ttsMiddleware() {
       if (url.pathname === '/api/tts/voices' && req.method === 'GET') {
         const lang = (url.searchParams.get('lang') || 'en') as TtsLang;
         return sendJson(res, 200, { voices: await listVoices(lang) });
+      }
+      if (url.pathname === '/api/tts/stream' && req.method === 'POST') {
+        const body = (await readJson(req)) as TtsRequest;
+        const chunks = synthesizeStream(body);
+        // Wait for the first chunk so errors (no key, quota) can still be sent as JSON
+        const first = await chunks.next();
+        res.statusCode = 200;
+        res.setHeader('Content-Type', `audio/L16; rate=${SAMPLE_RATE}; channels=1`);
+        res.setHeader('X-Sample-Rate', String(SAMPLE_RATE));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Accel-Buffering', 'no'); // don't let proxies buffer the stream
+        if (!first.done) res.write(first.value);
+        try {
+          for await (const chunk of chunks) res.write(chunk);
+          res.end();
+        } catch (err) {
+          console.error('[tts] stream interrupted:', (err as Error).message);
+          res.destroy(err as Error); // client sees a broken stream and keeps what it got
+        }
+        return;
       }
       if (url.pathname === '/api/tts' && req.method === 'POST') {
         const body = (await readJson(req)) as TtsRequest;

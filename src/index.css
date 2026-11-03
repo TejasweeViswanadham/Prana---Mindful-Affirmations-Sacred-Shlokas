@@ -87,6 +87,11 @@
   font-family: var(--font-telugu);
 }
 
+/* Transliterated Sanskrit: upright, clear, with full diacritic support (ā ṃ ḥ ṣ ṇ …) */
+.font-translit {
+  font-family: 'Noto Sans', 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
 .font-serif {
   font-family: var(--font-serif);
 }

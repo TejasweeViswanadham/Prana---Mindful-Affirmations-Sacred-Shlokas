@@ -170,8 +170,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                         <div className="font-devanagari text-lg text-stone-900 dark:text-stone-100 mt-2 font-medium">
                           {shloka.devanagari}
                         </div>
-                        <p className="text-xs font-serif italic text-stone-600 dark:text-stone-400 mt-2">
-                          "{shloka.transliteration}"
+                        <p className="text-sm font-translit text-stone-600 dark:text-stone-400 mt-2 leading-relaxed">
+                          {shloka.transliteration}
                         </p>
                       </div>
 

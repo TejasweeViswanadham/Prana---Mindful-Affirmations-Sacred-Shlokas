@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Shloka, ScriptLanguage } from '../types';
 import { soundEngine } from '../services/soundEngine';
+import { VerseText } from './VerseText';
 
 interface ShlokasViewProps {
   shlokas: Shloka[];
@@ -166,17 +167,11 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
               {/* Primary Sacred Script Canvas (Switches based on English / Telugu / Sanskrit) */}
               <div className="p-7 rounded-2xl bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-stone-800/70 dark:to-stone-800/40 border border-amber-200/70 dark:border-stone-700 text-center shadow-xs">
                 {scriptLang === 'telugu' ? (
-                  <div className="font-telugu text-xl sm:text-2xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
-                    {activeShloka.telugu}
-                  </div>
+                  <VerseText text={activeShloka.telugu} script="telugu" size="lg" />
                 ) : scriptLang === 'english' ? (
-                  <div className="font-serif text-lg sm:text-xl text-stone-900 dark:text-stone-100 leading-relaxed font-medium italic">
-                    "{activeShloka.transliteration}"
-                  </div>
+                  <VerseText text={activeShloka.transliteration} script="latin" size="lg" />
                 ) : (
-                  <div className="font-devanagari text-xl sm:text-2xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
-                    {activeShloka.devanagari}
-                  </div>
+                  <VerseText text={activeShloka.devanagari} script="devanagari" size="lg" />
                 )}
               </div>
 
@@ -186,9 +181,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                   <div className="text-[11px] font-semibold text-stone-600 dark:text-stone-400 uppercase tracking-wider">
                     English Phonetic Chant
                   </div>
-                  <div className="text-sm font-serif italic text-stone-800 dark:text-stone-200 leading-relaxed">
-                    {activeShloka.transliteration}
-                  </div>
+                  <VerseText text={activeShloka.transliteration} script="latin" size="sm" />
                 </div>
               )}
 

@@ -39,7 +39,8 @@ export class CloudVoiceError extends Error {
 
 const DB_NAME = 'prana-voice-cache';
 const STORE = 'clips';
-const CACHE_VERSION = 'v1';
+// v2: clips are stored as raw 16-bit PCM at 24 kHz (streamed), not WAV
+const CACHE_VERSION = 'v2';
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 function openDb(): Promise<IDBDatabase | null> {
@@ -118,39 +119,176 @@ export function getCloudVoices(lang: CloudLang): Promise<CloudVoiceOption[]> {
   return voiceLists.get(lang)!;
 }
 
-const inFlight = new Map<string, Promise<ArrayBuffer>>();
+const inFlight = new Map<string, CloudClip>();
 
-/** Returns WAV bytes for the request, from the device cache or freshly generated. */
-export async function fetchCloudSpeech(req: CloudSpeechRequest): Promise<ArrayBuffer> {
-  const status = await getCloudStatus();
-  if (!status.enabled) throw new CloudVoiceError('Gemini voice is not configured', 503);
-  const key = await cacheKey(req, status.model || '');
+/**
+ * Audio for one line, filled progressively while Gemini streams it.
+ * Samples are 16-bit PCM converted to floats at `sampleRate`.
+ */
+export class CloudClip {
+  sampleRate = 24000;
+  length = 0;
+  done = false;
+  error: CloudVoiceError | null = null;
+  private data: Float32Array<ArrayBuffer> = new Float32Array(24000 * 4);
+  private listeners = new Set<() => void>();
+  private pcmParts: Uint8Array[] = [];
+  private carry: number | null = null; // odd byte left over between network chunks
 
-  const cached = await cacheGet(key);
-  if (cached) return cached;
+  /** Samples [from, to) as a new array. */
+  slice(from: number, to = this.length): Float32Array<ArrayBuffer> {
+    return this.data.slice(from, to);
+  }
 
-  if (!inFlight.has(key)) {
-    const p = (async () => {
-      const res = await fetch('/api/tts', {
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Resolves once there is audio to play (or the clip failed). */
+  whenPlayable(): Promise<void> {
+    if (this.length > 0 || this.done) return Promise.resolve();
+    return new Promise(resolve => {
+      const off = this.subscribe(() => {
+        if (this.length > 0 || this.done) {
+          off();
+          resolve();
+        }
+      });
+    });
+  }
+
+  appendPcm(bytes: Uint8Array) {
+    if (!bytes.length) return;
+    this.pcmParts.push(bytes);
+    let buf = bytes;
+    if (this.carry !== null) {
+      buf = new Uint8Array(bytes.length + 1);
+      buf[0] = this.carry;
+      buf.set(bytes, 1);
+      this.carry = null;
+    }
+    const n = buf.length >> 1;
+    if (buf.length % 2) this.carry = buf[buf.length - 1];
+    this.ensure(this.length + n);
+    const view = new DataView(buf.buffer, buf.byteOffset, n * 2);
+    for (let i = 0; i < n; i++) this.data[this.length + i] = view.getInt16(i * 2, true) / 32768;
+    this.length += n;
+    this.emit();
+  }
+
+  finish(error: CloudVoiceError | null = null) {
+    if (this.done) return;
+    this.done = true;
+    this.error = error;
+    this.emit();
+  }
+
+  /** The raw PCM received, for the device cache. */
+  pcmBytes(): Uint8Array {
+    const total = this.pcmParts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of this.pcmParts) {
+      out.set(p, o);
+      o += p.length;
+    }
+    return out;
+  }
+
+  private ensure(size: number) {
+    if (size <= this.data.length) return;
+    let cap = this.data.length;
+    while (cap < size) cap *= 2;
+    const next = new Float32Array(cap);
+    next.set(this.data.subarray(0, this.length));
+    this.data = next;
+  }
+
+  private emit() {
+    this.listeners.forEach(l => l());
+  }
+}
+
+async function readError(res: Response): Promise<CloudVoiceError> {
+  let message = `Voice request failed (${res.status})`;
+  try {
+    message = (await res.json()).error || message;
+  } catch {
+    /* not JSON */
+  }
+  return new CloudVoiceError(message, res.status);
+}
+
+/**
+ * Starts loading speech for the request and returns immediately. The clip
+ * fills from the device cache, or streams from Gemini and is cached when
+ * complete. Check `clip.error` once `clip.done`.
+ */
+export function openCloudClip(req: CloudSpeechRequest): CloudClip {
+  const clip = new CloudClip();
+  (async () => {
+    const status = await getCloudStatus();
+    if (!status.enabled) throw new CloudVoiceError('Gemini voice is not configured', 503);
+    const key = await cacheKey(req, status.model || '');
+
+    const cached = await cacheGet(key);
+    if (cached && cached.byteLength > 0) {
+      clip.appendPcm(new Uint8Array(cached));
+      clip.finish();
+      return;
+    }
+    // Same line already streaming (e.g. prefetch): follow that clip instead of paying twice
+    const existing = inFlight.get(key);
+    if (existing) {
+      clip.sampleRate = existing.sampleRate;
+      const copy = () => {
+        if (existing.length > clip.length) clip.appendPcm(floatToPcm(existing.slice(clip.length)));
+        if (existing.done) {
+          off();
+          clip.finish(existing.error);
+        }
+      };
+      const off = existing.subscribe(copy);
+      copy();
+      return;
+    }
+    inFlight.set(key, clip);
+    try {
+      const res = await fetch('/api/tts/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
       });
-      if (!res.ok) {
-        let message = `Voice request failed (${res.status})`;
-        try {
-          message = (await res.json()).error || message;
-        } catch {
-          /* not JSON */
+      if (!res.ok) throw await readError(res);
+      const rate = Number(res.headers.get('X-Sample-Rate')) || 24000;
+      clip.sampleRate = rate;
+      if (res.body) {
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) clip.appendPcm(value);
         }
-        throw new CloudVoiceError(message, res.status);
+      } else {
+        clip.appendPcm(new Uint8Array(await res.arrayBuffer()));
       }
-      const bytes = await res.arrayBuffer();
-      await cachePut(key, bytes.slice(0));
-      return bytes;
-    })().finally(() => inFlight.delete(key));
-    inFlight.set(key, p);
-  }
-  // decodeAudioData detaches its input, so always hand out a copy
-  return (await inFlight.get(key)!).slice(0);
+      if (clip.length === 0) throw new CloudVoiceError('No audio received', 502);
+      clip.finish();
+      void cachePut(key, clip.pcmBytes().buffer as ArrayBuffer);
+    } catch (err) {
+      // Keep whatever audio arrived; report the problem so the engine can fall back for the rest
+      clip.finish(err instanceof CloudVoiceError ? err : new CloudVoiceError((err as Error).message || 'Network error', 503));
+    } finally {
+      inFlight.delete(key);
+    }
+  })().catch(err => clip.finish(err instanceof CloudVoiceError ? err : new CloudVoiceError(String(err), 503)));
+  return clip;
+}
+
+function floatToPcm(samples: Float32Array): Uint8Array {
+  const out = new Uint8Array(samples.length * 2);
+  const view = new DataView(out.buffer);
+  samples.forEach((s, i) => view.setInt16(i * 2, Math.max(-32768, Math.min(32767, Math.round(s * 32768))), true));
+  return out;
 }

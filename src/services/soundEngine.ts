@@ -1,5 +1,5 @@
 import { SoundscapeType, VoiceStyle } from '../types';
-import { CloudVoiceError, fetchCloudSpeech } from './cloudVoice';
+import { CloudClip, CloudVoiceError, openCloudClip } from './cloudVoice';
 
 /**
  * Prana sound engine.
@@ -188,11 +188,21 @@ class SoundEngine {
 
   // Gemini (cloud) voice playback
   private speechGain: GainNode | null = null;
-  private cloudSource: AudioBufferSourceNode | null = null;
-  private cloudClip: { session: number; index: number; buffer: AudioBuffer } | null = null;
-  private cloudStartedAt = 0;
-  private cloudOffset = 0;
-  private cloudPending = new Map<string, Promise<AudioBuffer>>();
+  /** Clips for the current session, keyed "session:index"; they fill while Gemini streams */
+  private cloudClips = new Map<string, CloudClip>();
+  /** The clip currently being played, scheduled piece by piece as audio arrives */
+  private cloudPlay: {
+    key: string;
+    clip: CloudClip;
+    /** AudioContext time at which sample 0 of the clip plays */
+    t0: number;
+    /** Samples already handed to the audio graph */
+    scheduled: number;
+    sources: AudioBufferSourceNode[];
+    off: () => void;
+  } | null = null;
+  /** Where to continue after a pause */
+  private cloudResume: { key: string; sample: number } | null = null;
   /** Set when Gemini fails (quota, offline…) — the rest of the session uses device voices */
   private cloudDisabledForSession: number | null = null;
 
@@ -804,14 +814,15 @@ class SoundEngine {
       // Start generating straight away so the opening bell covers the wait
       this.initAudio();
       const session = this.state.sessionId;
-      this.setState({ loading: true });
-      this.loadCloudClip(session, 0)
-        .then(() => {
-          if (this.state.sessionId === session && this.state.index === 0 && !this.cloudSource && this.state.loading) {
+      const first = this.getCloudClip(session, 0);
+      if (first && !(first.length > 0 || first.done)) {
+        this.setState({ loading: true });
+        first.whenPlayable().then(() => {
+          if (this.state.sessionId === session && this.state.index === 0 && !this.cloudPlay && this.state.loading) {
             this.setState({ loading: false });
           }
-        })
-        .catch(() => undefined); // speakCloud handles the failure and falls back
+        });
+      }
       this.prefetchCloud(session, 1);
     }
 
@@ -833,9 +844,11 @@ class SoundEngine {
     this.utteranceToken++;
     this.clearTimers();
     this.speechSynth?.cancel();
-    if (this.cloudSource && this.ctx) {
-      this.cloudOffset += this.ctx.currentTime - this.cloudStartedAt;
-      this.stopCloudSource();
+    if (this.cloudPlay && this.ctx) {
+      const p = this.cloudPlay;
+      const sample = Math.round((this.ctx.currentTime - p.t0) * p.clip.sampleRate);
+      this.cloudResume = { key: p.key, sample: Math.max(0, Math.min(sample, p.scheduled)) };
+      this.stopCloudPlayback();
     }
     if (this.state.owner === 'main') this.setAmbientVolume(0, 0.12);
     this.setState({ status: 'paused', loading: false });
@@ -1001,7 +1014,7 @@ class SoundEngine {
     this.speechSynth?.cancel();
     this.currentUtterance = null;
     this.resetCloudClip();
-    this.cloudPending.clear();
+    this.cloudClips.clear();
     const wasMain = this.state.owner === 'main';
     const opts = this.options;
     this.segments = [];
@@ -1022,60 +1035,59 @@ class SoundEngine {
     return `${session}:${index}`;
   }
 
-  private loadCloudClip(session: number, index: number): Promise<AudioBuffer> {
+  /** Starts (or reuses) streaming of a line. Null once Gemini is disabled for the session. */
+  private getCloudClip(session: number, index: number): CloudClip | null {
     const key = this.cloudKey(session, index);
-    let p = this.cloudPending.get(key);
-    if (!p && this.cloudDisabledForSession === session) {
-      return Promise.reject(new CloudVoiceError('Gemini voice disabled for this session', 503));
-    }
-    if (!p) {
-      const seg = this.segments[index];
-      p = fetchCloudSpeech({
-        text: seg.text,
-        lang: seg.lang,
-        gender: this.settings.style === 'vedic-chant' ? 'male' : 'female',
-        slow: this.settings.rate < 0.85,
-        voice: this.settings.cloudVoiceOverrides[seg.lang] ?? null,
-      }).then(bytes => {
-        this.initAudio();
-        return this.ctx!.decodeAudioData(bytes);
-      });
-      // Out of quota or unreachable: stop asking for the rest of this session.
-      // The failed promise stays cached so speakCloud sees it without another request.
-      p.catch(err => this.disableCloud(session, err));
-      this.cloudPending.set(key, p);
-    }
-    return p;
+    const existing = this.cloudClips.get(key);
+    if (existing) return existing;
+    if (this.cloudDisabledForSession === session) return null;
+    const seg = this.segments[index];
+    if (!seg) return null;
+    const clip = openCloudClip({
+      text: seg.text,
+      lang: seg.lang,
+      gender: this.settings.style === 'vedic-chant' ? 'male' : 'female',
+      slow: this.settings.rate < 0.85,
+      voice: this.settings.cloudVoiceOverrides[seg.lang] ?? null,
+    });
+    // Out of quota or unreachable: stop asking for the rest of this session
+    const off = clip.subscribe(() => {
+      if (!clip.done) return;
+      off();
+      if (clip.error) this.disableCloud(session, clip.error);
+    });
+    this.cloudClips.set(key, clip);
+    return clip;
   }
 
   private prefetchCloud(session: number, from: number) {
-    for (let i = from; i < Math.min(from + 2, this.segments.length); i++) {
-      this.loadCloudClip(session, i).catch(() => undefined);
-    }
+    for (let i = from; i < Math.min(from + 2, this.segments.length); i++) this.getCloudClip(session, i);
   }
 
   private async speakCloud(seg: SpeechSegment) {
     const session = this.state.sessionId;
     const index = this.state.index;
     const token = ++this.utteranceToken;
+    const key = this.cloudKey(session, index);
+    const fallback = () => this.speakDevice(seg.deviceFallback ? { ...seg, ...seg.deviceFallback } : seg);
 
-    let buffer: AudioBuffer;
-    if (this.cloudClip && this.cloudClip.session === session && this.cloudClip.index === index) {
-      buffer = this.cloudClip.buffer; // resuming the same line
-    } else {
-      this.cloudOffset = 0;
-      if (!this.cloudPending.has(this.cloudKey(session, index))) this.setState({ loading: true });
-      try {
-        buffer = await this.loadCloudClip(session, index);
-      } catch (err) {
-        if (token !== this.utteranceToken || session !== this.state.sessionId) return;
-        this.disableCloud(session, err);
-        this.setState({ loading: false });
-        this.speakDevice(seg.deviceFallback ? { ...seg, ...seg.deviceFallback } : seg);
-        return;
-      }
-      if (token !== this.utteranceToken || session !== this.state.sessionId || this.state.status !== 'playing') return;
-      this.cloudClip = { session, index, buffer };
+    const clip = this.getCloudClip(session, index);
+    if (!clip) {
+      fallback();
+      return;
+    }
+    const startSample = this.cloudResume?.key === key ? this.cloudResume.sample : 0;
+    this.cloudResume = null;
+
+    if (!(clip.length > 0 || clip.done)) this.setState({ loading: true });
+    await clip.whenPlayable();
+    if (token !== this.utteranceToken || session !== this.state.sessionId || this.state.status !== 'playing') return;
+    if (clip.length === 0) {
+      // Nothing arrived: use the device voice for this line
+      this.disableCloud(session, clip.error);
+      this.setState({ loading: false });
+      fallback();
+      return;
     }
 
     this.initAudio();
@@ -1083,27 +1095,85 @@ class SoundEngine {
     if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
     if (token !== this.utteranceToken || this.state.status !== 'playing') return;
 
-    this.stopCloudSource();
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(this.speechGain!);
-    src.onended = () => {
-      if (token !== this.utteranceToken || this.cloudSource !== src) return;
-      this.cloudSource = null;
-      this.onSegmentDone();
-    };
-    this.cloudSource = src;
-    this.cloudStartedAt = ctx.currentTime;
-    src.start(0, Math.min(this.cloudOffset, Math.max(0, buffer.duration - 0.05)));
+    this.startCloudPlayback(key, clip, startSample, token);
     if (this.state.loading) this.setState({ loading: false });
     this.prefetchCloud(session, index + 1);
+  }
+
+  /** Plays a clip from `startSample`, scheduling new audio seamlessly as it streams in. */
+  private startCloudPlayback(key: string, clip: CloudClip, startSample: number, token: number) {
+    this.stopCloudPlayback();
+    const ctx = this.ctx!;
+    const rate = clip.sampleRate;
+    const play = {
+      key,
+      clip,
+      t0: ctx.currentTime + 0.06 - startSample / rate,
+      scheduled: startSample,
+      sources: [] as AudioBufferSourceNode[],
+      off: () => {},
+    };
+    const isCurrent = () => token === this.utteranceToken && this.cloudPlay === play;
+
+    const finishIfDone = () => {
+      if (!isCurrent()) return;
+      const end = play.t0 + play.scheduled / rate;
+      if (clip.done && play.scheduled >= clip.length && play.sources.length === 0 && ctx.currentTime >= end - 0.05) {
+        this.stopCloudPlayback();
+        this.cloudClips.delete(key); // free memory; replays come from the device cache
+        this.onSegmentDone();
+      }
+    };
+
+    const pump = () => {
+      if (!isCurrent()) return;
+      if (clip.length > play.scheduled) {
+        const data = clip.slice(play.scheduled);
+        let when = play.t0 + play.scheduled / rate;
+        if (when < ctx.currentTime + 0.03) {
+          // Network fell behind playback: leave a tiny gap rather than clipping
+          play.t0 += ctx.currentTime + 0.08 - when;
+          when = play.t0 + play.scheduled / rate;
+        }
+        const buffer = ctx.createBuffer(1, data.length, rate);
+        buffer.copyToChannel(data, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(this.speechGain!);
+        src.onended = () => {
+          play.sources = play.sources.filter(x => x !== src);
+          finishIfDone();
+        };
+        src.start(when);
+        play.sources.push(src);
+        play.scheduled = clip.length;
+      } else {
+        finishIfDone();
+      }
+    };
+
+    this.cloudPlay = play;
+    play.off = clip.subscribe(pump);
+    pump();
+  }
+
+  private stopCloudPlayback() {
+    const play = this.cloudPlay;
+    if (!play) return;
+    this.cloudPlay = null;
+    play.off();
+    for (const src of play.sources) {
+      src.onended = null;
+      try { src.stop(); } catch { /* not started */ }
+      try { src.disconnect(); } catch { /* already disconnected */ }
+    }
   }
 
   private disableCloud(session: number, err: unknown) {
     if (this.cloudDisabledForSession === session || session !== this.state.sessionId) return;
     this.cloudDisabledForSession = session;
     const quota = err instanceof CloudVoiceError && err.isQuota;
-    console.warn('[voice] Gemini voice unavailable, using device voice:', (err as Error).message);
+    console.warn('[voice] Gemini voice unavailable, using device voice:', (err as Error | null)?.message);
     this.setState({
       notice: quota
         ? 'Gemini voice limit reached for now — continuing with this device’s voice.'
@@ -1111,19 +1181,9 @@ class SoundEngine {
     });
   }
 
-  private stopCloudSource() {
-    if (!this.cloudSource) return;
-    const src = this.cloudSource;
-    this.cloudSource = null;
-    src.onended = null;
-    try { src.stop(); } catch { /* not started */ }
-    try { src.disconnect(); } catch { /* already disconnected */ }
-  }
-
   private resetCloudClip() {
-    this.stopCloudSource();
-    this.cloudClip = null;
-    this.cloudOffset = 0;
+    this.stopCloudPlayback();
+    this.cloudResume = null;
   }
 
   /** Remove the fallback message once the user has seen it. */

@@ -17,6 +17,7 @@ import {
 import { Stotram, StotramVerse, ScriptLanguage } from '../types';
 import { soundEngine } from '../services/soundEngine';
 import { StotramRecordingCard } from './StotramRecordingCard';
+import { VerseText } from './VerseText';
 
 interface StotrasViewProps {
   stotras: Stotram[];
@@ -363,30 +364,20 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
                   {/* Sacred Verse Text based on Script */}
                   {scriptLang === 'telugu' ? (
-                    <div className="font-telugu text-lg sm:text-xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
-                      {verse.telugu}
-                    </div>
+                    <VerseText text={verse.telugu} script="telugu" />
                   ) : scriptLang === 'english' ? (
-                    <div className="font-serif text-base sm:text-lg text-stone-900 dark:text-stone-100 leading-relaxed font-medium italic">
-                      "{verse.transliteration}"
-                    </div>
+                    <VerseText text={verse.transliteration} script="latin" />
                   ) : (
-                    <div className="font-devanagari text-lg sm:text-xl text-stone-900 dark:text-stone-100 leading-relaxed font-semibold">
-                      {verse.devanagari}
-                    </div>
+                    <VerseText text={verse.devanagari} script="devanagari" />
                   )}
 
                   {/* Secondary Script view */}
                   {scriptLang === 'english' && (
-                    <div className="pt-1 text-xs font-telugu text-stone-600 dark:text-stone-400 leading-relaxed">
-                      {verse.telugu}
-                    </div>
+                    <VerseText text={verse.telugu} script="telugu" size="sm" muted className="pt-1" />
                   )}
 
                   {scriptLang === 'telugu' && (
-                    <div className="pt-1 text-xs font-serif italic text-stone-600 dark:text-stone-400 leading-relaxed">
-                      {verse.transliteration}
-                    </div>
+                    <VerseText text={verse.transliteration} script="latin" size="sm" muted className="pt-1" />
                   )}
 
                   {/* English Translation */}
@@ -394,7 +385,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                     <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
                       English Translation:
                     </div>
-                    <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+                    <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
                       {verse.englishMeaning}
                     </p>
                   </div>
