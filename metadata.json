@@ -1,0 +1,6 @@
+{
+  "name": "Prana - Mindful Affirmations & Sacred Shlokas",
+  "description": "An offline-first, locally encrypted sanctuary for daily affirmations, sacred Vedic shlokas, soothing soundscapes, and emotional progress tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

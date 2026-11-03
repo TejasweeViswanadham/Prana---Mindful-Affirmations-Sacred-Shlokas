@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Prana Sanctuary - Mindful Affirmations & Sacred Shlokas",
+  "short_name": "Prana",
+  "description": "An offline-first, locally encrypted sanctuary for daily affirmations, sacred Vedic shlokas, and emotional progress tracking.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#161817",
+  "theme_color": "#D97706",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
