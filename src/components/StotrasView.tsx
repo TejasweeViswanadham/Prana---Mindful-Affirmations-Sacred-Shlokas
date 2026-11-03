@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Stotram, StotramVerse, ScriptLanguage } from '../types';
 import { soundEngine } from '../services/soundEngine';
+import { StotramRecordingCard } from './StotramRecordingCard';
 
 interface StotrasViewProps {
   stotras: Stotram[];
@@ -269,6 +270,9 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
               </p>
             </div>
           </div>
+
+          {/* Sung full-length recording (YouTube) + links to music apps */}
+          <StotramRecordingCard key={activeStotram.id} stotramId={activeStotram.id} title={activeStotram.title} />
 
           {/* Recitation Counter & Presets */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-stone-50/80 dark:bg-stone-850 border border-stone-200 dark:border-stone-700/80">
