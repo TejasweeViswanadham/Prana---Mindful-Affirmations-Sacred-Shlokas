@@ -455,7 +455,7 @@ export default function App() {
   const currentTheme = CATEGORY_CANVAS_THEMES[activeTab === 'affirmations' ? activeCategory : 'all'] || CATEGORY_CANVAS_THEMES.all;
 
   return (
-    <div className="min-h-screen text-stone-900 dark:text-stone-100 selection:bg-amber-200 dark:selection:bg-amber-900/60 relative overflow-x-hidden">
+    <div className="min-h-screen text-stone-900 dark:text-stone-100 selection:bg-amber-200 dark:selection:bg-amber-900/60 relative overflow-x-clip">
       {/* Drifting coloured glows reacting to the active focus energy */}
       <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className={`absolute -top-24 -right-20 w-[560px] h-[560px] rounded-full ${currentTheme.orb1} blur-3xl transition-colors duration-1000 dark:opacity-30`} />

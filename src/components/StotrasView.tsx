@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Play, 
   Pause, 
@@ -12,12 +12,19 @@ import {
   Shield,
   Sun,
   Coins,
-  BookOpen
+  BookOpen,
+  BookOpenText,
+  ChevronDown,
 } from 'lucide-react';
 import { Stotram, StotramVerse, ScriptLanguage } from '../types';
 import { soundEngine } from '../services/soundEngine';
 import { StotramRecordingCard } from './StotramRecordingCard';
 import { VerseText } from './VerseText';
+import { StotramSidebar } from './StotramSidebar';
+import { VerseReader } from './VerseReader';
+
+/** Verses shown inline before "Show all"; the verse reader shows every verse. */
+const INLINE_VERSES = 3;
 
 interface StotrasViewProps {
   stotras: Stotram[];
@@ -50,24 +57,38 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 }) => {
   const [selectedStotramId, setSelectedStotramId] = useState<string>(stotras[0]?.id || '');
   const [scriptLang, setScriptLang] = useState<ScriptLanguage>('english');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'abundance' | 'protection' | 'beauty' | 'vitality'>('all');
-  const [selectedVerseNumber, setSelectedVerseNumber] = useState<number>(1);
+  const [showAllVerses, setShowAllVerses] = useState(false);
+  /** Verse index the reader opens at; null = reader closed */
+  const [readerStart, setReaderStart] = useState<number | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const activeStotram = stotras.find(s => s.id === selectedStotramId) || stotras[0];
   const isSelectedActive = currentTrackId === activeStotram?.id && (isPlaying || isPaused);
   const isSelectedPlaying = isSelectedActive && isPlaying;
 
-  const filteredStotras = categoryFilter === 'all' 
-    ? stotras 
-    : stotras.filter(s => s.category === categoryFilter);
+  const selectStotram = (id: string) => {
+    if (id === selectedStotramId) return;
+    setSelectedStotramId(id);
+    setShowAllVerses(false);
+    // Bring the newly chosen stotram into view (matters on phones where the menu is a top strip)
+    requestAnimationFrame(() => {
+      const top = mainRef.current?.getBoundingClientRect().top ?? 0;
+      if (top < 0 || top > window.innerHeight * 0.6) mainRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const playingId = isPlaying || isPaused ? currentTrackId : null;
+  const totalVerses = activeStotram?.verses.length ?? 0;
+  // While this stotram is being chanted, show every verse so the highlight can follow along
+  const versesExpanded = showAllVerses || isSelectedActive || totalVerses <= INLINE_VERSES + 1;
 
   const progressPercent = Math.min(100, Math.round((currentRepetition / targetRepetitions) * 100));
 
   // Keep the verse being chanted in view so the listener can read along
   useEffect(() => {
-    if (!isPlaying || activeVerseIndex === null) return;
+    if (!isPlaying || activeVerseIndex === null || readerStart !== null) return;
     document.querySelector('article[aria-current="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeVerseIndex, isPlaying]);
+  }, [activeVerseIndex, isPlaying, readerStart]);
 
   const getCategoryBadge = (cat: Stotram['category']) => {
     switch (cat) {
@@ -85,10 +106,10 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   };
 
   return (
-    <div className="space-y-10 pb-28">
+    <div className="space-y-6 pb-28">
       {/* Header Banner: Auspicious Vedic Stotram Sanctuary */}
       <section className="relative overflow-hidden rounded-3xl border border-stone-200/90 dark:border-stone-800/80 glass-card shadow-xs transition-colors">
-        <div className="p-6 sm:p-10 space-y-6">
+        <div className="p-6 sm:p-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-400 tracking-wider uppercase">
@@ -98,8 +119,8 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
               <h1 className="mt-2 text-3xl sm:text-4xl font-serif font-medium tracking-tight text-stone-900 dark:text-stone-50 text-balance leading-tight">
                 Grand Sacred Stotrams for Abundance, Beauty &amp; Protection
               </h1>
-              <p className="mt-3 text-sm sm:text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-3xl">
-                Recite the grand hymns of Indian spiritual tradition: Siddha Kunjika Stotram for ultimate protection, Kanakadhara Stotram for golden showers of wealth, Sri Lalitha Sahasranama for divine beauty and radiant glow, and Aditya Hridaya for solar health.
+              <p className="mt-2 text-sm text-stone-600 dark:text-stone-300 leading-relaxed max-w-2xl">
+                Choose a stotram from the menu, chant along, or open the verse reader to read one verse at a time.
               </p>
             </div>
 
@@ -143,41 +164,21 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
             </div>
           </div>
 
-          {/* Stotra Category Filters */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-2 border-t border-stone-100 dark:border-stone-800">
-            {[
-              { id: 'all', label: 'All Grand Stotras' },
-              { id: 'abundance', label: 'Wealth & Gold (Kanakadhara)' },
-              { id: 'protection', label: 'Protection & Power (Siddha Kunjika)' },
-              { id: 'beauty', label: 'Beauty & Radiant Aura (Lalitha Sahasranama)' },
-              { id: 'vitality', label: 'Vitality & Cosmic Triumph (Aditya Hridaya, Shiva Tandava)' }
-            ].map(cat => (
-              <button
-                key={cat.id}
-                onClick={() => {
-                  setCategoryFilter(cat.id as typeof categoryFilter);
-                  // Show a stotram from the chosen category instead of leaving an unrelated one open
-                  const inCategory = cat.id === 'all' ? stotras : stotras.filter(s => s.category === cat.id);
-                  if (inCategory.length && !inCategory.some(s => s.id === selectedStotramId)) {
-                    setSelectedStotramId(inCategory[0].id);
-                  }
-                }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap transition-colors cursor-pointer ${
-                  categoryFilter === cat.id
-                    ? 'btn-sunrise shadow-xs text-white'
-                    : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
         </div>
       </section>
 
+      <div className="lg:grid lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-6 space-y-6 lg:space-y-0">
+      <StotramSidebar
+        stotras={stotras}
+        selectedId={activeStotram?.id ?? ''}
+        onSelect={selectStotram}
+        scriptLang={scriptLang}
+        playingId={playingId}
+      />
+
       {/* Main Focus: Active Stotram Sanctuary Section */}
       {activeStotram && (
-        <section className="glass-card border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 transition-all">
+        <section ref={mainRef} className="scroll-mt-44 lg:scroll-mt-24 glass-card border border-stone-200/90 dark:border-stone-800/80 rounded-3xl p-6 sm:p-8 shadow-sm space-y-8 transition-all min-w-0">
           {/* Header Row */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-stone-200/80 dark:border-stone-800/80 pb-6">
             <div className="space-y-1">
@@ -322,17 +323,24 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
           {/* Verses Container */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 uppercase tracking-wider">
-                Full Hymn Verses ({activeStotram.verses.length})
-              </h3>
-              <span className="text-xs text-stone-500">
-                Click any verse to recite individually
-              </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 uppercase tracking-wider">
+                  Full Hymn Verses ({totalVerses})
+                </h3>
+                <span className="text-xs text-stone-500">Tap a verse number to open it in the reader</span>
+              </div>
+              <button
+                onClick={() => setReaderStart(isSelectedActive && activeVerseIndex !== null ? activeVerseIndex : 0)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl btn-sunrise text-white text-xs font-semibold shadow-sm cursor-pointer"
+              >
+                <BookOpenText className="w-4 h-4" />
+                <span>Read verse by verse</span>
+              </button>
             </div>
 
             <div className="space-y-4">
-              {activeStotram.verses.map((verse, vIdx) => {
+              {(versesExpanded ? activeStotram.verses : activeStotram.verses.slice(0, INLINE_VERSES)).map((verse, vIdx) => {
                 const isVerseActive = isSelectedActive && activeVerseIndex === vIdx;
                 return (
                 <article
@@ -345,9 +353,13 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs text-stone-500 pb-2 border-b border-stone-200/60 dark:border-stone-700/60">
-                    <span className={`font-semibold font-mono ${isVerseActive ? 'text-orange-700 dark:text-amber-300' : 'text-stone-700 dark:text-stone-300'}`}>
+                    <button
+                      onClick={() => setReaderStart(vIdx)}
+                      title="Open in verse reader"
+                      className={`font-semibold font-mono hover:underline cursor-pointer ${isVerseActive ? 'text-orange-700 dark:text-amber-300' : 'text-stone-700 dark:text-stone-300'}`}
+                    >
                       {isVerseActive && isPlaying ? '▶ ' : ''}Verse {verse.verseNumber}
-                    </span>
+                    </button>
 
                     <button
                       onClick={() => onPlayStotram(activeStotram, vIdx)}
@@ -393,61 +405,34 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
                 );
               })}
             </div>
+
+            {!versesExpanded && (
+              <button
+                onClick={() => setShowAllVerses(true)}
+                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl border border-dashed border-orange-300 dark:border-stone-700 text-sm font-semibold text-orange-800 dark:text-amber-200 bg-orange-50/60 dark:bg-stone-800/40 hover:bg-orange-50 cursor-pointer"
+              >
+                <ChevronDown className="w-4 h-4" />
+                Show all {totalVerses} verses
+              </button>
+            )}
           </div>
         </section>
       )}
+      </div>
 
-      {/* Directory of All Available Stotras */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Crown className="w-3.5 h-3.5 text-stone-500" />
-            <span>Grand Stotras Library ({filteredStotras.length})</span>
-          </div>
-          <div className="text-xs text-stone-500">
-            Select to view full verses &amp; chant
-          </div>
-        </div>
+      {readerStart !== null && activeStotram && (
+        <VerseReader
+          stotram={activeStotram}
+          startIndex={readerStart}
+          scriptLang={scriptLang}
+          setScriptLang={setScriptLang}
+          activeVerseIndex={isSelectedActive ? activeVerseIndex : null}
+          isPlaying={isSelectedPlaying}
+          onPlayVerse={i => onPlayStotram(activeStotram, i)}
+          onClose={() => setReaderStart(null)}
+        />
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredStotras.map((s) => {
-            const isCurrent = s.id === selectedStotramId;
-            return (
-              <button
-                key={s.id}
-                onClick={() => setSelectedStotramId(s.id)}
-                className={`text-left p-5 rounded-2xl border transition-all cursor-pointer ${
-                  isCurrent
-                    ? 'bg-amber-50/90 dark:bg-stone-800/90 border-amber-300 dark:border-stone-500 shadow-md ring-2 ring-amber-300/60'
-                    : 'glass-card border-stone-200/90 dark:border-stone-800/90 hover:border-stone-300 dark:hover:border-stone-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold text-stone-500 uppercase">
-                    {s.deity}
-                  </span>
-                  <span className="text-[10px] text-stone-500">
-                    {s.verses.length} verses
-                  </span>
-                </div>
-
-                <div className="font-serif font-semibold text-stone-900 dark:text-stone-100 text-base mt-1">
-                  {scriptLang === 'telugu' ? s.teluguTitle : s.title}
-                </div>
-
-                <div className="text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2">
-                  {s.benefit}
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs text-stone-600 dark:text-stone-400">
-                  <span className="font-medium">By {s.author}</span>
-                  <span>{s.playCount} recitations</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
     </div>
   );
 };
