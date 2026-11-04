@@ -24,6 +24,7 @@ import { soundEngine, ChantScript, SpeechLang, VoiceEngine } from '../services/s
 import { getCloudVoices, CloudVoiceOption } from '../services/cloudVoice';
 import { resolveChantLanguage } from '../services/chantBuilder';
 import { SoundscapeSelector } from './SoundscapeSelector';
+import { SleepTimer } from './SleepTimer';
 
 interface AudioPlayerBarProps {
   currentTrack: (Affirmation | Shloka | Stotram) | null;
@@ -65,6 +66,14 @@ interface AudioPlayerBarProps {
   targetRepetitions: number;
   onIncrementRepetition: () => void;
   onSetTargetRepetitions: (count: number) => void;
+  /** null when no sleep timer is running */
+  sleepRemainingMs: number | null;
+  lastSleepMinutes: number;
+  sleepRepeat: boolean;
+  setSleepRepeat: (on: boolean) => void;
+  onStartSleepTimer: (minutes: number) => void;
+  onExtendSleepTimer: (minutes: number) => void;
+  onCancelSleepTimer: () => void;
 }
 
 const SOUNDSCAPE_TINTS: Record<SoundscapeType, string> = {
@@ -128,6 +137,13 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   targetRepetitions,
   onIncrementRepetition,
   onSetTargetRepetitions,
+  sleepRemainingMs,
+  lastSleepMinutes,
+  sleepRepeat,
+  setSleepRepeat,
+  onStartSleepTimer,
+  onExtendSleepTimer,
+  onCancelSleepTimer,
 }) => {
   const [showMixer, setShowMixer] = useState(false);
   // Voices load asynchronously in most browsers; re-render when they arrive
@@ -554,6 +570,16 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <Shuffle className="w-3.5 h-3.5 text-orange-600 dark:text-amber-400" />
             <span className="hidden md:inline">Shuffle</span>
           </button>
+
+          <SleepTimer
+            remainingMs={sleepRemainingMs}
+            lastMinutes={lastSleepMinutes}
+            repeat={sleepRepeat}
+            setRepeat={setSleepRepeat}
+            onStart={onStartSleepTimer}
+            onExtend={onExtendSleepTimer}
+            onCancel={onCancelSleepTimer}
+          />
 
           <button
             onClick={() => setShowMixer(!showMixer)}

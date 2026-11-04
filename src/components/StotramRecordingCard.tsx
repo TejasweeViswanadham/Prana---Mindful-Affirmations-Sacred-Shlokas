@@ -40,6 +40,14 @@ export const StotramRecordingCard: React.FC<StotramRecordingCardProps> = ({ stot
     });
   }, [loaded]);
 
+  // Sleep timer ended: pause the recording too
+  useEffect(() => {
+    if (!loaded) return;
+    const onSleep = () => postToPlayer({ event: 'command', func: 'pauseVideo', args: [] });
+    window.addEventListener('prana:sleep-timer-ended', onSleep);
+    return () => window.removeEventListener('prana:sleep-timer-ended', onSleep);
+  }, [loaded]);
+
   // Listen to the player: stop Prana when the video plays, detect blocked embeds
   useEffect(() => {
     if (!loaded) return;

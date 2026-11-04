@@ -205,6 +205,8 @@ class SoundEngine {
   private cloudResume: { key: string; sample: number } | null = null;
   /** Set when Gemini fails (quota, offline…) — the rest of the session uses device voices */
   private cloudDisabledForSession: number | null = null;
+  /** Sleep timer: start the main recitation again when it ends instead of stopping */
+  private repeatMain = false;
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -868,6 +870,18 @@ class SoundEngine {
     else if (this.state.status === 'paused') this.resume();
   }
 
+  /** While on, a main recitation starts over from the top when it finishes. */
+  public setRepeat(on: boolean) {
+    this.repeatMain = on;
+  }
+
+  /** Sleep timer ended: stop the voice and let the soundscape drift away slowly. */
+  public sleepStop(fadeSeconds = 10) {
+    if (this.state.status !== 'idle') this.finish('stopped', true);
+    else this.speechSynth?.cancel();
+    this.fadeOutAmbient(fadeSeconds);
+  }
+
   /** Stop everything: speech and the background soundscape. */
   public stop() {
     if (this.state.status !== 'idle') {
@@ -1000,6 +1014,13 @@ class SoundEngine {
 
     const next = this.state.index + 1;
     if (next >= this.segments.length) {
+      if (this.repeatMain && this.state.owner === 'main') {
+        // Sleep timer running: begin again after a short, bell-marked rest
+        this.ringBell();
+        this.setState({ index: 0, meta: this.segments[0].meta ?? null });
+        this.scheduleSpeak(2500);
+        return;
+      }
       this.finish('completed');
       return;
     }

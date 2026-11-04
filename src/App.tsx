@@ -171,6 +171,62 @@ export default function App() {
     soundEngine.configureAmbient(activeSoundscape, ambientVolume);
   }, [activeSoundscape, ambientVolume]);
 
+  // Sleep timer: stop all audio automatically after a chosen number of minutes
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
+  const [sleepRepeat, setSleepRepeat] = useState<boolean>(() => readStored('prana_sleep_repeat_v1') !== 'off');
+  const [sleepNow, setSleepNow] = useState<number>(() => Date.now());
+  const [lastSleepMinutes, setLastSleepMinutes] = useState<number>(() => {
+    const n = parseInt(readStored('prana_sleep_minutes_v1') || '', 10);
+    return Number.isFinite(n) && n > 0 ? n : 20;
+  });
+
+  useEffect(() => {
+    writeStored('prana_sleep_repeat_v1', sleepRepeat ? 'on' : 'off');
+  }, [sleepRepeat]);
+
+  // Keep the recitation going round until the timer ends
+  useEffect(() => {
+    soundEngine.setRepeat(sleepEndsAt !== null && sleepRepeat);
+  }, [sleepEndsAt, sleepRepeat]);
+
+  useEffect(() => {
+    if (sleepEndsAt === null) return;
+    // Compare against the wall clock: timers are throttled in background tabs
+    const tick = () => {
+      const now = Date.now();
+      setSleepNow(now);
+      if (now >= sleepEndsAt) {
+        setSleepEndsAt(null);
+        soundEngine.sleepStop();
+        window.dispatchEvent(new Event('prana:sleep-timer-ended'));
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [sleepEndsAt]);
+
+  const handleStartSleepTimer = useCallback((minutes: number) => {
+    const m = Math.max(1, Math.min(600, Math.round(minutes)));
+    setLastSleepMinutes(m);
+    writeStored('prana_sleep_minutes_v1', String(m));
+    const now = Date.now();
+    setSleepNow(now);
+    setSleepEndsAt(now + m * 60_000);
+  }, []);
+
+  const handleExtendSleepTimer = useCallback((minutes: number) => {
+    setSleepEndsAt(prev => (prev === null ? prev : prev + minutes * 60_000));
+  }, []);
+
+  const handleCancelSleepTimer = useCallback(() => setSleepEndsAt(null), []);
+
+  const sleepRemainingMs = sleepEndsAt === null ? null : Math.max(0, sleepEndsAt - sleepNow);
+
   // Japa Mala State (for Chants)
   const [currentRepetition, setCurrentRepetition] = useState<number>(1);
   const [targetRepetitions, setTargetRepetitions] = useState<number>(21);
@@ -596,6 +652,13 @@ export default function App() {
         targetRepetitions={targetRepetitions}
         onIncrementRepetition={handleIncrementRepetition}
         onSetTargetRepetitions={handleSetTargetRepetitions}
+        sleepRemainingMs={sleepRemainingMs}
+        lastSleepMinutes={lastSleepMinutes}
+        sleepRepeat={sleepRepeat}
+        setSleepRepeat={setSleepRepeat}
+        onStartSleepTimer={handleStartSleepTimer}
+        onExtendSleepTimer={handleExtendSleepTimer}
+        onCancelSleepTimer={handleCancelSleepTimer}
       />
 
       {/* Security & Multi-Device Cloud Sync Modal */}
