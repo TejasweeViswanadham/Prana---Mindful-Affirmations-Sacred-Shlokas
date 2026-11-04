@@ -11,8 +11,11 @@ import {
 } from 'lucide-react';
 import { fxAudio } from '../services/fxAudio';
 import { soundEngine } from '../services/soundEngine';
+import { MandalaColoring } from './stress/MandalaColoring';
+import { MemoryMatch } from './stress/MemoryMatch';
+import { WorryLanterns } from './stress/WorryLanterns';
 
-type StressToolTab = 'bubbles' | 'sand' | 'bowls' | 'pond' | 'stone' | 'grounding';
+type StressToolTab = 'bubbles' | 'coloring' | 'sand' | 'bowls' | 'pond' | 'memory' | 'lanterns' | 'stone' | 'grounding';
 
 const AFFIRMATION_WORDS = [
   'Peace', 'Let Go', 'Breathe', 'Calm', 'Softness', 'Ease',
@@ -450,9 +453,12 @@ export const StressReliefView: React.FC = () => {
         <div className="flex items-center gap-2 mt-6 overflow-x-auto no-scrollbar pb-1">
           {[
             { id: 'bubbles', label: 'Pop & Let Go', icon: '🫧' },
+            { id: 'coloring', label: 'Mandala Colouring', icon: '🎨' },
             { id: 'sand', label: 'Zen Sand Rake', icon: '🏖️' },
             { id: 'bowls', label: 'Singing Bowls', icon: '🔔' },
             { id: 'pond', label: 'Lotus Ripple Pond', icon: '🪷' },
+            { id: 'memory', label: 'Memory Match', icon: '🃏' },
+            { id: 'lanterns', label: 'Worry Lanterns', icon: '🏮' },
             { id: 'stone', label: 'Worry Stone Hold', icon: '🪨' },
             { id: 'grounding', label: '5-4-3-2-1 Reset', icon: '🧘' },
           ].map(tab => (
@@ -553,6 +559,10 @@ export const StressReliefView: React.FC = () => {
       {/* -------------------------------------------------------- */}
       {/* ACTIVITY 2: ZEN SAND GARDEN CANVAS */}
       {/* -------------------------------------------------------- */}
+      {activeTab === 'coloring' && <MandalaColoring />}
+      {activeTab === 'memory' && <MemoryMatch />}
+      {activeTab === 'lanterns' && <WorryLanterns />}
+
       {activeTab === 'sand' && (
         <div className="p-6 sm:p-8 rounded-3xl glass-card border border-stone-200/80 dark:border-stone-800/80 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

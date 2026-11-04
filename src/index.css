@@ -135,6 +135,19 @@
 .sr-pop-in { animation: sr-pop-in 150ms ease-out; }
 .sr-fade-in { animation: sr-fade-in 400ms ease-out; }
 
+/* Worry Lanterns: rise, drift sideways, shrink into the distance */
+@keyframes sr-lantern-rise {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  8% { opacity: 1; }
+  70% { opacity: 0.9; }
+  100% { transform: translate(var(--drift, 0px), -340px) scale(0.35); opacity: 0; }
+}
+.sr-lantern-rise { animation-name: sr-lantern-rise; animation-timing-function: ease-in; animation-fill-mode: forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-lantern-rise { animation-name: sr-fade-in; animation-direction: reverse; }
+}
+
 /* Hide scrollbar for clean horizontal scrollers while keeping swipe functional */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
