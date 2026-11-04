@@ -16,12 +16,14 @@ import {
   Smartphone,
   Loader2,
   X,
+  Shuffle,
 } from 'lucide-react';
 import { Affirmation, Shloka, Stotram, SoundscapeType, VoiceStyle } from '../types';
 import { SOUNDSCAPE_OPTIONS } from '../data/library';
 import { soundEngine, ChantScript, SpeechLang, VoiceEngine } from '../services/soundEngine';
 import { getCloudVoices, CloudVoiceOption } from '../services/cloudVoice';
 import { resolveChantLanguage } from '../services/chantBuilder';
+import { SoundscapeSelector } from './SoundscapeSelector';
 
 interface AudioPlayerBarProps {
   currentTrack: (Affirmation | Shloka | Stotram) | null;
@@ -169,6 +171,15 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
 
   const previewVoice = (lang: SpeechLang) => {
     soundEngine.play([{ text: PREVIEW_TEXT[lang], lang, pauseAfterMs: 400 }], { owner: 'preview' });
+  };
+
+  const currentSoundscapeOpt = SOUNDSCAPE_OPTIONS.find(o => o.id === activeSoundscape);
+  const handleQuickShuffle = () => {
+    const eligibleTracks = SOUNDSCAPE_OPTIONS.filter(o => o.id !== 'none');
+    const filteredOthers = eligibleTracks.filter(o => o.id !== activeSoundscape);
+    const pool = filteredOthers.length > 0 ? filteredOthers : eligibleTracks;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setActiveSoundscape(pick.id);
   };
 
   const statusLabel = isLoadingVoice ? 'Preparing voice…' : isPlaying ? 'Playing' : isPaused ? 'Paused' : null;
@@ -359,44 +370,16 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 )}
               </div>
 
-              {/* Soundscape + levels */}
+              {/* Soundscape & Mood Recommendations */}
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-stone-700 dark:text-stone-300">Background soundscape</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {SOUNDSCAPE_OPTIONS.map(opt => (
-                      <button
-                        key={opt.id}
-                        onClick={() => setActiveSoundscape(opt.id)}
-                        className={`text-left p-2.5 rounded-xl border text-xs transition-all cursor-pointer bg-gradient-to-br ${SOUNDSCAPE_TINTS[opt.id]} dark:from-stone-900 dark:to-stone-900 ${
-                          activeSoundscape === opt.id
-                            ? 'border-orange-400 dark:border-amber-500/70 ring-2 ring-orange-200/80 dark:ring-amber-500/30 text-stone-900 dark:text-stone-100 font-medium shadow-sm'
-                            : 'border-white/80 dark:border-stone-800 text-stone-700 dark:text-stone-400 hover:border-orange-200 opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        <div className="font-semibold truncate">{opt.name}</div>
-                        <div className="text-[10px] text-stone-600 dark:text-stone-400 truncate mt-0.5">{opt.frequencyLabel}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-stone-600 dark:text-stone-400 font-medium">
-                    <label htmlFor="ambient-vol">Background volume</label>
-                    <span className="font-mono tabular-nums">{Math.round(ambientVolume * 100)}%</span>
-                  </div>
-                  <input
-                    id="ambient-vol"
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={ambientVolume}
-                    onChange={e => setAmbientVolume(parseFloat(e.target.value))}
-                    className="w-full accent-orange-500"
-                  />
-                </div>
+                <SoundscapeSelector
+                  activeSoundscape={activeSoundscape}
+                  onSelectSoundscape={setActiveSoundscape}
+                  ambientVolume={ambientVolume}
+                  onVolumeChange={setAmbientVolume}
+                  isPlaying={isPlaying}
+                  showVolumeSlider={true}
+                />
 
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs text-stone-600 dark:text-stone-400 font-medium">
@@ -560,6 +543,16 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             }`}
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
+          </button>
+
+          <button
+            onClick={handleQuickShuffle}
+            title={`Shuffle background soundscape (Active: ${currentSoundscapeOpt?.name || activeSoundscape})`}
+            aria-label="Shuffle background soundscape"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-300 bg-white/70 dark:bg-stone-800/60 hover:bg-white dark:hover:bg-stone-700/60 border border-orange-200/60 dark:border-stone-700 rounded-lg transition-colors cursor-pointer"
+          >
+            <Shuffle className="w-3.5 h-3.5 text-orange-600 dark:text-amber-400" />
+            <span className="hidden md:inline">Shuffle</span>
           </button>
 
           <button
