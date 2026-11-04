@@ -29,6 +29,7 @@ import {
 import { INITIAL_AFFIRMATIONS, SACRED_SHLOKAS } from './data/library';
 import { GRAND_STOTRAS } from './data/stotras';
 import { StotrasView } from './components/StotrasView';
+import { StressReliefView } from './components/StressReliefView';
 import { soundEngine, PlaybackState, ChantScript, SpeechLang, VoiceEngine } from './services/soundEngine';
 import { getCloudStatus } from './services/cloudVoice';
 import { buildAffirmationSegments, buildShlokaSegments, buildStotramSegments } from './services/chantBuilder';
@@ -66,7 +67,7 @@ const CATEGORY_CANVAS_THEMES: Record<Category, { orb1: string; orb2: string; orb
 
 export default function App() {
   // Navigation & Tabs
-  const [activeTab, setActiveTab] = useState<'affirmations' | 'shlokas' | 'stotras' | 'dashboard' | 'favorites'>('affirmations');
+  const [activeTab, setActiveTab] = useState<'affirmations' | 'shlokas' | 'stotras' | 'stress-relief' | 'dashboard' | 'favorites'>('affirmations');
   const [activeCategory, setActiveCategory] = useState<Category>('all');
 
   // Dark Mode
@@ -580,6 +581,10 @@ export default function App() {
             onSetTargetRepetitions={handleSetTargetRepetitions}
             onResetMala={handleResetMala}
           />
+        )}
+
+        {activeTab === 'stress-relief' && (
+          <StressReliefView />
         )}
 
         {activeTab === 'dashboard' && (

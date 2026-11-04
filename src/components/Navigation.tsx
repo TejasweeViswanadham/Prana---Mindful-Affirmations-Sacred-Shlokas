@@ -2,8 +2,8 @@ import React from 'react';
 import { Sun, Moon, Lock, Unlock, Wind, Smartphone } from 'lucide-react';
 
 interface NavigationProps {
-  activeTab: 'affirmations' | 'shlokas' | 'stotras' | 'dashboard' | 'favorites';
-  setActiveTab: (tab: 'affirmations' | 'shlokas' | 'stotras' | 'dashboard' | 'favorites') => void;
+  activeTab: 'affirmations' | 'shlokas' | 'stotras' | 'stress-relief' | 'dashboard' | 'favorites';
+  setActiveTab: (tab: 'affirmations' | 'shlokas' | 'stotras' | 'stress-relief' | 'dashboard' | 'favorites') => void;
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
   isVaultLocked: boolean;
@@ -36,8 +36,8 @@ export const Navigation: React.FC<NavigationProps> = ({
           </span>
         </button>
 
-        {/* Zone 2: 5 Clean single-line nav links */}
-        <nav className="hidden md:flex items-center gap-6 lg:gap-8 text-sm font-medium">
+        {/* Zone 2: Clean single-line nav links */}
+        <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium">
           <button
             onClick={() => setActiveTab('affirmations')}
             className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer ${
@@ -69,6 +69,18 @@ export const Navigation: React.FC<NavigationProps> = ({
             }`}
           >
             Grand Stotras
+          </button>
+
+          <button
+            onClick={() => setActiveTab('stress-relief')}
+            className={`whitespace-nowrap transition-colors pb-1 border-b-2 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'stress-relief'
+                ? 'text-orange-700 dark:text-amber-200 border-orange-400 dark:border-amber-300 font-semibold'
+                : 'text-stone-600 dark:text-stone-400 border-transparent hover:text-stone-900 dark:hover:text-stone-200'
+            }`}
+          >
+            <span>Relieve Stress</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
           </button>
 
           <button
@@ -177,6 +189,16 @@ export const Navigation: React.FC<NavigationProps> = ({
           }`}
         >
           Stotras
+        </button>
+        <button
+          onClick={() => setActiveTab('stress-relief')}
+          className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+            activeTab === 'stress-relief'
+              ? 'bg-gradient-to-r from-amber-200 to-rose-200 dark:from-stone-800 dark:to-stone-800 text-stone-900 dark:text-stone-100 font-semibold'
+              : 'text-stone-600 dark:text-stone-400'
+          }`}
+        >
+          Relieve Stress
         </button>
         <button
           onClick={() => setActiveTab('dashboard')}
