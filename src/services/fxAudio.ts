@@ -5,8 +5,6 @@
 
 class FxAudioService {
   private ctx: AudioContext | null = null;
-  private rakeOsc: AudioBufferSourceNode | null = null;
-  private rakeGain: GainNode | null = null;
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;

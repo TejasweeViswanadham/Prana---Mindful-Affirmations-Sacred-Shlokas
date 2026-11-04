@@ -123,6 +123,18 @@
   animation: mindful-pulse 6s ease-in-out infinite;
 }
 
+/* Relieve Stress: word revealed under a popped bubble, breathing cue changes */
+@keyframes sr-pop-in {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes sr-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sr-pop-in { animation: sr-pop-in 150ms ease-out; }
+.sr-fade-in { animation: sr-fade-in 400ms ease-out; }
+
 /* Hide scrollbar for clean horizontal scrollers while keeping swipe functional */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

@@ -3,19 +3,14 @@ import {
   Sparkles,
   RotateCcw,
   Volume2,
-  Wind,
+  Square,
   Heart,
   Flower2,
   CircleDot,
   CheckCircle2,
-  Smile,
-  Compass,
-  Play,
-  Waves,
 } from 'lucide-react';
 import { fxAudio } from '../services/fxAudio';
 import { soundEngine } from '../services/soundEngine';
-import { SoundscapeType } from '../types';
 
 type StressToolTab = 'bubbles' | 'sand' | 'bowls' | 'pond' | 'stone' | 'grounding';
 
@@ -32,9 +27,33 @@ const BOWL_PRESETS = [
   { id: 'om', name: '136.1 Hz Om Prana', note: 'Root Chakra / Primal Calm', freq: 136.1, color: 'from-amber-200 to-orange-300 dark:from-amber-800 dark:to-orange-900', border: 'border-amber-400' },
   { id: 'earth', name: '256 Hz Grounding C', note: 'Earth Resonance / Stability', freq: 256.0, color: 'from-rose-200 to-amber-200 dark:from-rose-800 dark:to-amber-900', border: 'border-rose-400' },
   { id: 'heart', name: '341 Hz Anahata F', note: 'Heart Center / Compassion', freq: 341.3, color: 'from-emerald-200 to-teal-300 dark:from-emerald-800 dark:to-teal-900', border: 'border-emerald-400' },
-  { id: 'miracle', name: '432 Hz Miracle Tone', note: 'Cellular Peace & Glow', freq: 432.0, color: 'from-sky-200 to-indigo-300 dark:from-sky-800 dark:to-indigo-900', border: 'border-sky-400' },
-  { id: 'love', name: '528 Hz Transformation', note: 'Repair, Miracles & Light', freq: 528.0, color: 'from-violet-200 to-fuchsia-300 dark:from-violet-800 dark:to-fuchsia-900', border: 'border-violet-400' },
+  { id: 'miracle', name: '432 Hz Miracle Tone', note: 'Bright, Airy Calm', freq: 432.0, color: 'from-sky-200 to-indigo-300 dark:from-sky-800 dark:to-indigo-900', border: 'border-sky-400' },
+  { id: 'love', name: '528 Hz Transformation', note: 'Uplifting & Open', freq: 528.0, color: 'from-violet-200 to-fuchsia-300 dark:from-violet-800 dark:to-fuchsia-900', border: 'border-violet-400' },
 ];
+
+/** Internal drawing size of the sand and pond canvases; CSS scales them to fit. */
+const CANVAS_W = 620;
+const CANVAS_H = 380;
+
+/** Pointer position in canvas pixels, whatever size the canvas is displayed at. */
+function canvasPoint(e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) * CANVAS_W) / rect.width,
+    y: ((e.clientY - rect.top) * CANVAS_H) / rect.height,
+  };
+}
+
+/** Place a DOM overlay centred on a canvas point, scaling with the canvas. */
+function overlayStyle(x: number, y: number, diameter: number): React.CSSProperties {
+  return {
+    left: `${(x / CANVAS_W) * 100}%`,
+    top: `${(y / CANVAS_H) * 100}%`,
+    width: `${(diameter / CANVAS_W) * 100}%`,
+    aspectRatio: '1 / 1',
+    transform: 'translate(-50%, -50%)',
+  };
+}
 
 interface Ripple {
   x: number;
@@ -55,6 +74,44 @@ interface FloatingLotus {
 
 export const StressReliefView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StressToolTab>('bubbles');
+
+  // -------------------------------------------------------------
+  // Background music (independent of any recitation)
+  // -------------------------------------------------------------
+  const [bgMusicOn, setBgMusicOn] = useState(false);
+  const [recitationActive, setRecitationActive] = useState(() => {
+    const st = soundEngine.getState();
+    return st.owner === 'main' && st.status !== 'idle';
+  });
+  const bgMusicOnRef = useRef(false);
+  bgMusicOnRef.current = bgMusicOn;
+
+  useEffect(() => {
+    // A recitation brings its own soundscape and fades it out when it ends
+    const off = soundEngine.subscribe(st => {
+      const active = st.owner === 'main' && st.status !== 'idle';
+      setRecitationActive(active);
+      if (active) setBgMusicOn(false);
+    });
+    const onSleep = () => setBgMusicOn(false);
+    window.addEventListener('prana:sleep-timer-ended', onSleep);
+    return () => {
+      off();
+      window.removeEventListener('prana:sleep-timer-ended', onSleep);
+      // Leaving the tab: don't leave music running with no way to stop it
+      if (bgMusicOnRef.current) soundEngine.fadeOutAmbient(1.5);
+    };
+  }, []);
+
+  const toggleBgMusic = () => {
+    if (bgMusicOn) {
+      soundEngine.fadeOutAmbient(1.5);
+      setBgMusicOn(false);
+    } else {
+      soundEngine.startSoundscape('singing-bowl', 0.4);
+      setBgMusicOn(true);
+    }
+  };
 
   // -------------------------------------------------------------
   // Tool 1: Tactile Bubble Wrap
@@ -85,8 +142,9 @@ export const StressReliefView: React.FC = () => {
   // Tool 2: Zen Sand Garden Canvas
   // -------------------------------------------------------------
   const sandCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [isRaking, setIsRaking] = useState(false);
-  const [lastSandPos, setLastSandPos] = useState<{ x: number; y: number } | null>(null);
+  // Refs, not state: pointer moves fire constantly and must not re-render the view
+  const isRakingRef = useRef(false);
+  const lastSandPosRef = useRef<{ x: number; y: number } | null>(null);
   const [sandMode, setSandMode] = useState<'rake' | 'stone'>('rake');
   const [stones, setStones] = useState<Array<{ x: number; y: number; r: number; color: string }>>([
     { x: 120, y: 100, r: 24, color: '#44403c' },
@@ -127,9 +185,7 @@ export const StressReliefView: React.FC = () => {
   }, [activeTab, initSandCanvas]);
 
   const handleSandPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = canvasPoint(e);
 
     if (sandMode === 'stone') {
       fxAudio.playWaterDrop();
@@ -137,23 +193,28 @@ export const StressReliefView: React.FC = () => {
       return;
     }
 
-    setIsRaking(true);
-    setLastSandPos({ x, y });
+    isRakingRef.current = true;
+    lastSandPosRef.current = { x, y };
+    // Keep raking even if the finger slides past the edge of the canvas
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     fxAudio.playRakeGrain();
   };
 
   const handleSandPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isRaking || sandMode !== 'rake') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const last = lastSandPosRef.current;
+    if (!isRakingRef.current || sandMode !== 'rake' || !last) return;
+    const { x, y } = canvasPoint(e);
+    const dx = x - last.x;
+    const dy = y - last.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1.5) return;
 
-    const canvas = sandCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx || !lastSandPos) return;
+    const ctx = sandCanvasRef.current?.getContext('2d');
+    if (!ctx) return;
 
-    // Draw multi-tine rake lines
+    // Tines sit side by side, perpendicular to the direction of the stroke
+    const px = -dy / len;
+    const py = dx / len;
     const tineSpacing = 8;
     const numTines = 3;
 
@@ -161,21 +222,22 @@ export const StressReliefView: React.FC = () => {
     ctx.lineJoin = 'round';
 
     for (let i = -Math.floor(numTines / 2); i <= Math.floor(numTines / 2); i++) {
-      const offset = i * tineSpacing;
+      const ox = px * i * tineSpacing;
+      const oy = py * i * tineSpacing;
       // Dark furrow
       ctx.strokeStyle = 'rgba(165, 142, 115, 0.55)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(lastSandPos.x + offset, lastSandPos.y + offset);
-      ctx.lineTo(x + offset, y + offset);
+      ctx.moveTo(last.x + ox, last.y + oy);
+      ctx.lineTo(x + ox, y + oy);
       ctx.stroke();
 
       // Highlight crest
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(lastSandPos.x + offset - 1, lastSandPos.y + offset - 1);
-      ctx.lineTo(x + offset - 1, y + offset - 1);
+      ctx.moveTo(last.x + ox - 1, last.y + oy - 1);
+      ctx.lineTo(x + ox - 1, y + oy - 1);
       ctx.stroke();
     }
 
@@ -183,12 +245,12 @@ export const StressReliefView: React.FC = () => {
       fxAudio.playRakeGrain();
     }
 
-    setLastSandPos({ x, y });
+    lastSandPosRef.current = { x, y };
   };
 
   const handleSandPointerUp = () => {
-    setIsRaking(false);
-    setLastSandPos(null);
+    isRakingRef.current = false;
+    lastSandPosRef.current = null;
   };
 
   // -------------------------------------------------------------
@@ -270,9 +332,7 @@ export const StressReliefView: React.FC = () => {
   }, [activeTab]);
 
   const handlePondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = canvasPoint(e);
 
     ripplesRef.current.push({
       x,
@@ -364,12 +424,25 @@ export const StressReliefView: React.FC = () => {
               <div className="font-semibold text-stone-800 dark:text-stone-200">Soothing Stream &amp; Bowls</div>
               <div className="text-[10px] text-stone-500">Procedural background audio</div>
             </div>
-            <button
-              onClick={() => soundEngine.startSoundscape('singing-bowl', 0.4)}
-              className="px-3 py-1.5 text-xs font-medium btn-sunrise text-white rounded-xl shadow-xs cursor-pointer ml-1"
-            >
-              Play
-            </button>
+            {recitationActive ? (
+              <span className="ml-1 text-[10px] text-stone-500 max-w-[7rem] leading-tight">
+                Playing with your recitation
+              </span>
+            ) : (
+              <button
+                onClick={toggleBgMusic}
+                aria-pressed={bgMusicOn}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium btn-sunrise text-white rounded-xl shadow-xs cursor-pointer ml-1"
+              >
+                {bgMusicOn ? (
+                  <>
+                    <Square className="w-3 h-3" fill="currentColor" /> Stop
+                  </>
+                ) : (
+                  'Play'
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -460,7 +533,7 @@ export const StressReliefView: React.FC = () => {
                     }`}
                   >
                     {popped ? (
-                      <span className="text-[10px] sm:text-[11px] font-bold text-stone-500 dark:text-stone-400 tracking-tight text-center px-1 animate-in zoom-in duration-150">
+                      <span className="text-[10px] sm:text-[11px] font-bold text-stone-500 dark:text-stone-400 tracking-tight text-center px-1 sr-pop-in">
                         {word}
                       </span>
                     ) : (
@@ -527,31 +600,28 @@ export const StressReliefView: React.FC = () => {
           </div>
 
           <div className="relative flex justify-center">
-            <div className="relative p-2 rounded-2xl bg-amber-900/20 border-4 border-[#8c6d48] shadow-2xl overflow-hidden max-w-full">
-              <canvas
-                ref={sandCanvasRef}
-                width={620}
-                height={380}
-                onPointerDown={handleSandPointerDown}
-                onPointerMove={handleSandPointerMove}
-                onPointerUp={handleSandPointerUp}
-                onPointerLeave={handleSandPointerUp}
-                className="rounded-xl touch-none cursor-crosshair bg-[#f4e9d8] max-w-full"
-              />
-
-              {/* River Stones Rendered on Top of Sand */}
-              {stones.map((st, i) => (
-                <div
-                  key={i}
-                  style={{
-                    left: st.x - st.r,
-                    top: st.y - st.r,
-                    width: st.r * 2,
-                    height: st.r * 2,
-                  }}
-                  className="absolute rounded-full shadow-[0_8px_16px_rgba(0,0,0,0.4)] pointer-events-none bg-gradient-to-br from-stone-600 via-stone-800 to-stone-900 border border-stone-500/40"
+            <div className="w-full max-w-[640px] p-2 rounded-2xl bg-amber-900/20 border-4 border-[#8c6d48] shadow-2xl overflow-hidden">
+              <div className="relative">
+                <canvas
+                  ref={sandCanvasRef}
+                  width={CANVAS_W}
+                  height={CANVAS_H}
+                  onPointerDown={handleSandPointerDown}
+                  onPointerMove={handleSandPointerMove}
+                  onPointerUp={handleSandPointerUp}
+                  onPointerCancel={handleSandPointerUp}
+                  className="block w-full h-auto rounded-xl touch-none cursor-crosshair bg-[#f4e9d8]"
                 />
-              ))}
+
+                {/* River Stones Rendered on Top of Sand */}
+                {stones.map((st, i) => (
+                  <div
+                    key={i}
+                    style={overlayStyle(st.x, st.y, st.r * 2)}
+                    className="absolute rounded-full shadow-[0_8px_16px_rgba(0,0,0,0.4)] pointer-events-none bg-gradient-to-br from-stone-600 via-stone-800 to-stone-900 border border-stone-500/40"
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -647,29 +717,30 @@ export const StressReliefView: React.FC = () => {
           </div>
 
           <div className="relative flex justify-center">
-            <div className="relative p-2 rounded-2xl bg-teal-950/30 border-4 border-teal-800/40 shadow-2xl overflow-hidden max-w-full">
-              <canvas
-                ref={pondCanvasRef}
-                width={620}
-                height={380}
-                onClick={handlePondClick}
-                className="rounded-xl touch-none cursor-pointer max-w-full"
-              />
+            <div className="w-full max-w-[640px] p-2 rounded-2xl bg-teal-950/30 border-4 border-teal-800/40 shadow-2xl overflow-hidden">
+              <div className="relative">
+                <canvas
+                  ref={pondCanvasRef}
+                  width={CANVAS_W}
+                  height={CANVAS_H}
+                  onClick={handlePondClick}
+                  className="block w-full h-auto rounded-xl touch-none cursor-pointer"
+                />
 
-              {/* Floating Lotus Blossoms */}
-              {lotuses.map(l => (
-                <div
-                  key={l.id}
-                  style={{
-                    left: l.x - l.size / 2,
-                    top: l.y - l.size / 2,
-                    transform: `rotate(${l.rotation}deg)`,
-                  }}
-                  className="absolute pointer-events-none transition-all duration-700 animate-pulse"
-                >
-                  <Flower2 className="w-9 h-9 text-pink-300 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)]" />
-                </div>
-              ))}
+                {/* Floating Lotus Blossoms */}
+                {lotuses.map(l => (
+                  <div
+                    key={l.id}
+                    style={overlayStyle(l.x, l.y, l.size)}
+                    className="absolute pointer-events-none animate-pulse"
+                  >
+                    <Flower2
+                      style={{ color: l.color, transform: `rotate(${l.rotation}deg)` }}
+                      className="w-full h-full drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)]"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -697,7 +768,7 @@ export const StressReliefView: React.FC = () => {
             <div className="h-16 flex flex-col items-center justify-center text-center">
               {holdingStone ? (
                 <>
-                  <div className="text-base font-bold text-orange-600 dark:text-amber-300 animate-in fade-in">
+                  <div className="text-base font-bold text-orange-600 dark:text-amber-300 sr-fade-in">
                     {getSomaticGuidance(stoneSeconds).phase}
                   </div>
                   <div className="text-xs text-stone-600 dark:text-stone-400 mt-1">
@@ -719,12 +790,16 @@ export const StressReliefView: React.FC = () => {
               <button
                 type="button"
                 onPointerDown={() => {
+                  setStoneSeconds(0); // every hold starts a fresh breath cycle
                   setHoldingStone(true);
                   fxAudio.playBowl(256, 2.5);
                 }}
                 onPointerUp={() => setHoldingStone(false)}
                 onPointerLeave={() => setHoldingStone(false)}
-                className={`relative w-48 h-64 sm:w-56 sm:h-72 rounded-[48%] transition-all duration-500 flex flex-col items-center justify-center select-none cursor-pointer shadow-[0_20px_40px_rgba(0,0,0,0.3)] ${
+                onPointerCancel={() => setHoldingStone(false)}
+                onContextMenu={e => e.preventDefault()}
+                style={{ WebkitTouchCallout: 'none' }}
+                className={`relative touch-none w-48 h-64 sm:w-56 sm:h-72 rounded-[48%] transition-all duration-500 flex flex-col items-center justify-center select-none cursor-pointer shadow-[0_20px_40px_rgba(0,0,0,0.3)] ${
                   holdingStone
                     ? 'scale-105 bg-gradient-to-br from-stone-600 via-amber-800 to-stone-900 border-4 border-amber-300'
                     : 'bg-gradient-to-br from-stone-700 via-stone-800 to-stone-950 border-4 border-stone-600/50 hover:scale-102'
@@ -757,7 +832,7 @@ export const StressReliefView: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
-                A clinically grounded somatic mindfulness technique that anchors the mind in the physical present.
+                A widely used grounding technique that brings the mind back to the present through the senses.
               </p>
             </div>
 
