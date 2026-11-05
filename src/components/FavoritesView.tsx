@@ -3,7 +3,7 @@ import {
   Heart, 
   Play, 
   Pause, 
-  WifiOff, 
+
   Download, 
   CheckCircle2, 
   Headphones, 
@@ -22,6 +22,8 @@ interface FavoritesViewProps {
   onPlayTrack: (item: Affirmation | Shloka | Stotram, type: 'affirmation' | 'shloka' | 'stotram') => void;
   onRemoveFavorite: (id: string) => void;
   onPlayAllFavorites: () => void;
+  /** Daily routines, shown above the favourites */
+  routinesSlot?: React.ReactNode;
 }
 
 export const FavoritesView: React.FC<FavoritesViewProps> = ({
@@ -34,21 +36,24 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   onPlayTrack,
   onRemoveFavorite,
   onPlayAllFavorites,
+  routinesSlot,
 }) => {
   const totalCount = favoriteAffirmations.length + favoriteShlokas.length + favoriteStotras.length;
 
   return (
     <div className="space-y-10 pb-28">
+      {routinesSlot}
+
       {/* Editorial Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-400 uppercase tracking-wider">
-            <WifiOff className="w-3.5 h-3.5 text-stone-500" />
+            <Heart className="w-3.5 h-3.5 text-rose-500" />
             <span>Your Favourites</span>
           </div>
-          <h1 className="text-3xl font-serif font-medium text-stone-900 dark:text-stone-50 mt-1">
+          <h2 className="text-2xl font-serif font-medium text-stone-900 dark:text-stone-50 mt-1">
             Saved Practice
-          </h1>
+          </h2>
           <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
             Everything you heart is kept on this device, ready to play in one tap.
           </p>

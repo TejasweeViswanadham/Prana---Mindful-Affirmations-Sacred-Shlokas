@@ -66,6 +66,8 @@ interface AudioPlayerBarProps {
   targetRepetitions: number;
   onIncrementRepetition: () => void;
   onSetTargetRepetitions: (count: number) => void;
+  /** While a daily routine plays, the bar shows its name and current step */
+  routineStatus?: { name: string; step: string } | null;
   /** null when no sleep timer is running */
   sleepRemainingMs: number | null;
   lastSleepMinutes: number;
@@ -137,6 +139,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   targetRepetitions,
   onIncrementRepetition,
   onSetTargetRepetitions,
+  routineStatus,
   sleepRemainingMs,
   lastSleepMinutes,
   sleepRepeat,
@@ -457,10 +460,10 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
-                {isShloka ? shloka?.title : isStotram ? stotram?.title : affirmation?.focusArea || 'Affirmation'}
+                {routineStatus ? routineStatus.name : isShloka ? shloka?.title : isStotram ? stotram?.title : affirmation?.focusArea || 'Affirmation'}
               </span>
               <span className="hidden sm:inline text-[10px] font-semibold text-orange-700 dark:text-amber-300 shrink-0">
-                {isShloka ? 'Vedic Chant' : isStotram ? 'Stotram' : 'Affirmation'}
+                {routineStatus ? 'Routine' : isShloka ? 'Vedic Chant' : isStotram ? 'Stotram' : 'Affirmation'}
               </span>
               {statusLabel && (
                 <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${isLoadingVoice ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200' : isPlaying ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'}`}>
@@ -470,7 +473,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               )}
             </div>
             <p className="text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
-              {isShloka
+              {routineStatus
+                ? routineStatus.step
+                : isShloka
                 ? shloka?.transliteration
                 : isStotram
                   ? `${stotram?.deity ?? ''}${stotram?.author ? ' · ' + stotram.author : ''}`

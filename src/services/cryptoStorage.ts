@@ -1,4 +1,5 @@
 import { DailyReflection, EncryptedVault, CloudBackupSnapshot, Affirmation, GuidedJournalEntry } from '../types';
+import { Routine, cleanRoutine, loadCustomRoutines, saveCustomRoutines } from './routines';
 
 const STORAGE_KEYS = {
   VAULT: 'prana_encrypted_vault_v1',
@@ -38,6 +39,7 @@ export interface ImportSummary {
   journals: number;
   favorites: number;
   affirmations: number;
+  routines: number;
 }
 
 /** Add items whose id is not there yet; existing entries are never replaced. */
@@ -402,7 +404,7 @@ export class CryptoStorageService {
       key = found;
     }
 
-    const summary: ImportSummary = { reflections: 0, journals: 0, favorites: 0, affirmations: 0 };
+    const summary: ImportSummary = { reflections: 0, journals: 0, favorites: 0, affirmations: 0, routines: 0 };
 
     if (isVault(data.vault)) {
       const incoming = await this.decryptPayload<unknown>(data.vault, key);
@@ -439,6 +441,13 @@ export class CryptoStorageService {
       summary.affirmations = merged.added;
     }
 
+    if (Array.isArray(data.routines)) {
+      const valid = (data.routines as unknown[]).map(cleanRoutine).filter((r): r is Routine => r !== null);
+      const merged = mergeById(loadCustomRoutines(), valid);
+      if (merged.added) saveCustomRoutines(merged.list);
+      summary.routines = merged.added;
+    }
+
     return summary;
   }
 
@@ -455,7 +464,8 @@ export class CryptoStorageService {
       vault: parseJson<EncryptedVault | null>(readStorage(STORAGE_KEYS.VAULT), null),
       guidedJournalVault: parseJson<EncryptedVault | null>(readStorage(STORAGE_KEYS.GUIDED_JOURNAL_VAULT), null),
       favorites,
-      customAffirmations
+      customAffirmations,
+      routines: loadCustomRoutines(),
     };
 
     const blob = new Blob([JSON.stringify(exportPackage, null, 2)], { type: 'application/json' });

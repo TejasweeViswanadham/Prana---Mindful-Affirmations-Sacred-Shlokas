@@ -146,3 +146,13 @@ export function buildStotramSegments(stotram: Stotram, script: ChantScript, vers
   });
   return markEnd(segments);
 }
+
+/** The opening verses of a stotram (for daily routines); all verses when count is omitted. */
+export function buildStotramOpeningSegments(stotram: Stotram, script: ChantScript, count?: number): SpeechSegment[] {
+  const verses = stotram.verses.slice(0, count && count > 0 ? count : stotram.verses.length);
+  const segments: SpeechSegment[] = [];
+  verses.forEach((v, i) => {
+    segments.push(...verseSegments(v, script, { trackId: stotram.id, verseIndex: i }, BETWEEN_VERSES_PAUSE));
+  });
+  return markEnd(segments);
+}

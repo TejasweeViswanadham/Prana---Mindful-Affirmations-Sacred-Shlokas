@@ -152,6 +152,7 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
         s.journals && `${s.journals} journal entr${s.journals === 1 ? 'y' : 'ies'}`,
         s.favorites && `${s.favorites} favourite${s.favorites === 1 ? '' : 's'}`,
         s.affirmations && `${s.affirmations} affirmation${s.affirmations === 1 ? '' : 's'}`,
+        s.routines && `${s.routines} routine${s.routines === 1 ? '' : 's'}`,
       ].filter(Boolean);
       flash(parts.length ? `Restored ${parts.join(', ')}.` : 'Everything in that backup is already here.');
     } catch (err) {
@@ -385,7 +386,7 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
         <section className="space-y-3 pt-2 border-t border-stone-200 dark:border-stone-800">
           <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">Backup file</div>
           <p className="text-xs text-stone-600 dark:text-stone-400">
-            Reflections and journal stay encrypted inside the file. Favourites and your own affirmations are included as plain text.
+            Reflections and journal stay encrypted inside the file. Favourites, your own affirmations and routines are included as plain text.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button

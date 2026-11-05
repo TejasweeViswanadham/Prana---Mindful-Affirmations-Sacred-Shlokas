@@ -9,6 +9,17 @@ import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PwaNotices } from './components/PwaNotices';
 import { WelcomeFlow, WelcomeResult, markWelcomeDone, shouldShowWelcome } from './components/WelcomeFlow';
+import { RoutinesSection } from './components/RoutinesSection';
+import {
+  BUILT_IN_ROUTINES,
+  Routine,
+  buildRoutineSegments,
+  loadCustomRoutines,
+  markRoutineDone,
+  routinesDoneToday,
+  saveCustomRoutines,
+  stepLabel,
+} from './services/routines';
 import { AffirmationsView } from './components/AffirmationsView';
 import { ShlokasView } from './components/ShlokasView';
 import { DashboardView } from './components/DashboardView';
@@ -307,17 +318,20 @@ export default function App() {
     );
   }, [favoriteIds]);
 
-  // In an affirmation flow the engine moves from one affirmation to the next;
+  // In an affirmation flow or a routine the engine moves from one item to the next;
   // keep the player bar and the highlighted card in sync with it.
   useEffect(() => {
     const id = playback.owner === 'main' ? playback.meta?.trackId : undefined;
     if (!id || id === currentTrack?.id) return;
-    const found = affirmations.find(a => a.id === id);
+    const aff = affirmations.find(a => a.id === id);
+    const sh = aff ? undefined : shlokas.find(s => s.id === id);
+    const st = aff || sh ? undefined : stotras.find(s => s.id === id);
+    const found = aff || sh || st;
     if (found) {
       setCurrentTrack(found);
-      setTrackType('affirmation');
+      setTrackType(aff ? 'affirmation' : sh ? 'shloka' : 'stotram');
     }
-  }, [playback.owner, playback.meta?.trackId, currentTrack?.id, affirmations]);
+  }, [playback.owner, playback.meta?.trackId, currentTrack?.id, affirmations, shlokas, stotras]);
 
   const handleTrackComplete = useCallback((type: 'affirmation' | 'shloka' | 'stotram', id: string) => {
     activityLog.recordCompletion(type === 'affirmation' ? 'affirmation' : 'chant', id);
@@ -600,6 +614,52 @@ export default function App() {
   }, []);
 
   // Filtered favorite lists
+  // ---------------------------------------------------------------- Daily routines
+  const [customRoutines, setCustomRoutines] = useState<Routine[]>(() => loadCustomRoutines());
+  const [doneToday, setDoneToday] = useState<Set<string>>(() => routinesDoneToday());
+  const routines = useMemo(() => [...BUILT_IN_ROUTINES, ...customRoutines], [customRoutines]);
+  const routineLib = useMemo(
+    () => ({ affirmations, shlokas, stotras, favoriteIds }),
+    [affirmations, shlokas, stotras, favoriteIds]
+  );
+  const activeRoutineId = isMainActive ? playback.meta?.routineId ?? null : null;
+  const activeRoutineStep = isMainActive ? playback.meta?.routineStep ?? null : null;
+  const activeRoutine = activeRoutineId ? routines.find(r => r.id === activeRoutineId) ?? null : null;
+
+  const handlePlayRoutine = useCallback((routine: Routine) => {
+    const segments = buildRoutineSegments(routine, routineLib, chantScript);
+    if (segments.length === 0) return;
+    soundEngine.play(segments, {
+      owner: 'main',
+      withAmbient: true,
+      ringBell: true,
+      onTrackComplete: id =>
+        handleTrackComplete(id.startsWith('shloka_') ? 'shloka' : id.startsWith('stotram_') ? 'stotram' : 'affirmation', id),
+      onFinish: reason => {
+        if (reason !== 'completed') return;
+        markRoutineDone(routine.id);
+        setDoneToday(routinesDoneToday());
+      },
+    });
+  }, [routineLib, chantScript, handleTrackComplete]);
+
+  const handleSaveRoutine = useCallback((routine: Routine) => {
+    setCustomRoutines(prev => {
+      const next = prev.some(r => r.id === routine.id) ? prev.map(r => (r.id === routine.id ? routine : r)) : [...prev, routine];
+      saveCustomRoutines(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteRoutine = useCallback((id: string) => {
+    if (activeRoutineId === id) soundEngine.stop();
+    setCustomRoutines(prev => {
+      const next = prev.filter(r => r.id !== id);
+      saveCustomRoutines(next);
+      return next;
+    });
+  }, [activeRoutineId]);
+
   const favoriteAffirmations = useMemo(() => 
     affirmations.filter(a => favoriteIds.includes(a.id)),
     [affirmations, favoriteIds]
@@ -757,6 +817,21 @@ export default function App() {
 
         {activeTab === 'favorites' && (
           <FavoritesView
+            routinesSlot={
+              <RoutinesSection
+                routines={routines}
+                lib={routineLib}
+                activeRoutineId={activeRoutineId}
+                activeStep={activeRoutineStep}
+                isPlaying={isPlaying}
+                doneToday={doneToday}
+                onPlay={handlePlayRoutine}
+                onTogglePause={() => soundEngine.togglePause()}
+                onStop={handleStop}
+                onSave={handleSaveRoutine}
+                onDelete={handleDeleteRoutine}
+              />
+            }
             favoriteAffirmations={favoriteAffirmations}
             favoriteShlokas={favoriteShlokas}
             favoriteStotras={favoriteStotras}
@@ -822,6 +897,14 @@ export default function App() {
         cloudVoiceOverrides={cloudVoiceOverrides}
         setCloudVoiceOverride={(lang: SpeechLang, id: string | null) => setCloudVoiceOverrides(prev => ({ ...prev, [lang]: id }))}
         isLoadingVoice={isMainActive && playback.loading}
+        routineStatus={
+          activeRoutine && activeRoutineStep !== null && activeRoutine.steps[activeRoutineStep]
+            ? {
+                name: activeRoutine.name,
+                step: `Step ${activeRoutineStep + 1} of ${activeRoutine.steps.length} · ${stepLabel(activeRoutine.steps[activeRoutineStep], routineLib)}`,
+              }
+            : null
+        }
         notice={playback.notice}
         currentRepetition={currentRepetition}
         targetRepetitions={targetRepetitions}

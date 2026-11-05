@@ -26,6 +26,10 @@ export type VoiceEngine = 'device' | 'gemini';
 export interface SegmentMeta {
   trackId?: string;
   verseIndex?: number;
+  /** Set on every segment of a daily routine */
+  routineId?: string;
+  /** Which step of the routine this segment belongs to (0-based) */
+  routineStep?: number;
 }
 
 export interface SpeechSegment {
@@ -42,6 +46,10 @@ export interface SpeechSegment {
   deviceFallback?: { text: string; lang: SpeechLang };
   /** User-written text: always spoken by the device voice, never sent to a server */
   private?: boolean;
+  /** Short repeated cues (breathing prompts): device voice, so they never use Gemini quota */
+  deviceOnly?: boolean;
+  /** Keep pauseAfterMs exactly (breathing rhythm), instead of stretching it with the speaking speed */
+  exactPause?: boolean;
 }
 
 export interface PlaybackState {
@@ -947,7 +955,7 @@ class SoundEngine {
     }
 
     const useCloud =
-      this.settings.engine === 'gemini' && !seg.private && this.cloudDisabledForSession !== this.state.sessionId;
+      this.settings.engine === 'gemini' && !seg.private && !seg.deviceOnly && this.cloudDisabledForSession !== this.state.sessionId;
     if (useCloud) {
       this.speakCloud(seg);
       return;
@@ -1027,7 +1035,7 @@ class SoundEngine {
       this.finish('completed');
       return;
     }
-    const gap = (seg?.pauseAfterMs ?? 450) / Math.max(0.6, this.settings.rate);
+    const gap = seg?.exactPause ? seg.pauseAfterMs ?? 0 : (seg?.pauseAfterMs ?? 450) / Math.max(0.6, this.settings.rate);
     this.setState({ index: next, meta: this.segments[next].meta ?? null });
     this.scheduleSpeak(gap);
   }
@@ -1066,7 +1074,7 @@ class SoundEngine {
     if (existing) return existing;
     if (this.cloudDisabledForSession === session) return null;
     const seg = this.segments[index];
-    if (!seg || seg.private) return null;
+    if (!seg || seg.private || seg.deviceOnly) return null;
     const clip = openCloudClip({
       text: seg.text,
       lang: seg.lang,

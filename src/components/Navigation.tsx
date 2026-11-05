@@ -21,7 +21,7 @@ const TABS: Array<{ id: Tab; full: string; short: string; dot?: boolean }> = [
   { id: 'stotras', full: 'Grand Stotras', short: 'Stotras' },
   { id: 'stress-relief', full: 'Relieve Stress', short: 'Relieve Stress', dot: true },
   { id: 'dashboard', full: 'Emotional Journey', short: 'Journey' },
-  { id: 'favorites', full: 'Favourites', short: 'Favourites' },
+  { id: 'favorites', full: 'My Practice', short: 'My Practice' },
 ];
 
 const iconBtn =
