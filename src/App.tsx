@@ -8,6 +8,7 @@ import { Navigation } from './components/Navigation';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PwaNotices } from './components/PwaNotices';
+import { WelcomeFlow, WelcomeResult, markWelcomeDone, shouldShowWelcome } from './components/WelcomeFlow';
 import { AffirmationsView } from './components/AffirmationsView';
 import { ShlokasView } from './components/ShlokasView';
 import { DashboardView } from './components/DashboardView';
@@ -264,6 +265,8 @@ export default function App() {
   const [showBreathingModal, setShowBreathingModal] = useState<boolean>(false);
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
   const [showMobileModal, setShowMobileModal] = useState<boolean>(false);
+  // First-run welcome (fresh installs only; decided before any settings are written)
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => shouldShowWelcome());
 
   // Initialize data on mount
   useEffect(() => {
@@ -620,6 +623,44 @@ export default function App() {
     }
   }, [favoriteAffirmations, favoriteStotras, favoriteShlokas, handlePlayAffirmationFlow, startTrack]);
 
+  /** Apply the welcome choices and take the user straight to what they came for. */
+  const handleWelcomeDone = useCallback(({ goal, startNow }: WelcomeResult) => {
+    markWelcomeDone(goal);
+    setShowWelcome(false);
+    if (!goal) return;
+    const playCategory = (category: Category) => {
+      setActiveTab('affirmations');
+      setActiveCategory(category);
+      const flow = affirmations.filter(a => a.category === category);
+      // Started from the button tap, so browsers allow the audio to play
+      if (startNow && flow.length) handlePlayAffirmationFlow(flow);
+    };
+    switch (goal) {
+      case 'calm':
+        setActiveTab('stress-relief');
+        break;
+      case 'sleep':
+        playCategory('evening');
+        break;
+      case 'devotion':
+        setActiveTab('stotras');
+        break;
+      case 'positivity':
+        playCategory('morning');
+        break;
+      case 'gratitude':
+        setActiveTab('dashboard');
+        if (startNow) {
+          window.setTimeout(
+            () => document.getElementById('three-good-things-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            350
+          );
+        }
+        break;
+    }
+    window.scrollTo({ top: 0 });
+  }, [affirmations, handlePlayAffirmationFlow]);
+
   const currentTheme = CATEGORY_CANVAS_THEMES[activeTab === 'affirmations' ? activeCategory : 'all'] || CATEGORY_CANVAS_THEMES.all;
 
   return (
@@ -736,6 +777,16 @@ export default function App() {
 
       {/* Offline status and "new version ready" prompt */}
       <PwaNotices />
+
+      {showWelcome && (
+        <WelcomeFlow
+          chantScript={chantScript}
+          setChantScript={setChantScript}
+          voiceStyle={voiceStyle}
+          setVoiceStyle={setVoiceStyle}
+          onFinish={handleWelcomeDone}
+        />
+      )}
 
       {/* Persistent Audio Player Bar */}
       <AudioPlayerBar
