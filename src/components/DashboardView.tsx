@@ -142,13 +142,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => {
-              const el = document.getElementById('three-good-things-section');
+              const el = document.getElementById('gratitude-journal-section') || document.getElementById('three-good-things-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
             }}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-stone-800 dark:text-stone-200 bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 border border-stone-200 dark:border-stone-700 rounded-xl shadow-2xs transition-all cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-stone-600 dark:text-stone-400" />
-            <span>3 Good Things Practice</span>
+            <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20" />
+            <span>Daily Gratitude Journal</span>
           </button>
 
           <button
@@ -438,14 +438,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <D3EmotionalTrendChart reflections={reflections} days={parseInt(timeRange, 10)} />
       </section>
 
-      {/* 3-Good-Things Daily Gratitude Form with Local AES Encryption */}
+      {/* Daily Gratitude Journal Section (3 Things I'm Thankful For) with Local AES Encryption */}
       <div id="three-good-things-section">
         <ThreeGoodThingsForm
           onSaveToJournal={onSaveGuidedJournal || (() => {})}
           onSaveReflection={onSaveReflection}
+          onDeleteEntry={onDeleteGuidedJournal}
           isVaultLocked={isVaultLocked}
           onOpenSecurity={onOpenSecurity}
           existingEntries={guidedJournals}
+          reflections={reflections}
         />
       </div>
 
