@@ -76,6 +76,9 @@ interface AudioPlayerBarProps {
   onStartSleepTimer: (minutes: number) => void;
   onExtendSleepTimer: (minutes: number) => void;
   onCancelSleepTimer: () => void;
+  onOpenSleepScreen: () => void;
+  sleepDimOnStart: boolean;
+  setSleepDimOnStart: (on: boolean) => void;
 }
 
 const SOUNDSCAPE_TINTS: Record<SoundscapeType, string> = {
@@ -147,6 +150,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   onStartSleepTimer,
   onExtendSleepTimer,
   onCancelSleepTimer,
+  onOpenSleepScreen,
+  sleepDimOnStart,
+  setSleepDimOnStart,
 }) => {
   const [showMixer, setShowMixer] = useState(false);
   // Voices load asynchronously in most browsers; re-render when they arrive
@@ -584,6 +590,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             onStart={onStartSleepTimer}
             onExtend={onExtendSleepTimer}
             onCancel={onCancelSleepTimer}
+            onOpenSleepScreen={onOpenSleepScreen}
+            dimOnStart={sleepDimOnStart}
+            setDimOnStart={setSleepDimOnStart}
           />
 
           <button

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Moon, X, Plus, Repeat } from 'lucide-react';
+import { Moon, X, Plus, Repeat, MonitorDot } from 'lucide-react';
 
 interface SleepTimerProps {
   /** null when no timer is running */
@@ -10,6 +10,11 @@ interface SleepTimerProps {
   onStart: (minutes: number) => void;
   onExtend: (minutes: number) => void;
   onCancel: () => void;
+  /** Open the dark bedside screen */
+  onOpenSleepScreen: () => void;
+  /** Open the sleep screen automatically when a timer starts */
+  dimOnStart: boolean;
+  setDimOnStart: (on: boolean) => void;
 }
 
 const PRESETS = [5, 10, 15, 20, 30, 45, 60, 90];
@@ -32,6 +37,9 @@ export const SleepTimer: React.FC<SleepTimerProps> = ({
   onStart,
   onExtend,
   onCancel,
+  onOpenSleepScreen,
+  dimOnStart,
+  setDimOnStart,
 }) => {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState<string>(String(lastMinutes));
@@ -58,6 +66,7 @@ export const SleepTimer: React.FC<SleepTimerProps> = ({
   const start = (minutes: number) => {
     onStart(minutes);
     setOpen(false);
+    if (dimOnStart) onOpenSleepScreen();
   };
 
   const customMinutes = parseInt(custom, 10);
@@ -118,6 +127,17 @@ export const SleepTimer: React.FC<SleepTimerProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenSleepScreen();
+                  }}
+                  title="Dark bedside screen"
+                  className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  <MonitorDot className="w-3 h-3" />
+                  Dim
+                </button>
                 <button
                   onClick={() => onExtend(5)}
                   className="flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold rounded-lg bg-white dark:bg-stone-800 border border-indigo-200 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 cursor-pointer"
@@ -197,6 +217,22 @@ export const SleepTimer: React.FC<SleepTimerProps> = ({
               </span>
               <br />
               Otherwise playback may finish earlier on its own.
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={dimOnStart}
+              onChange={e => setDimOnStart(e.target.checked)}
+              className="mt-0.5 accent-indigo-500"
+            />
+            <span className="text-[11px] leading-snug text-stone-600 dark:text-stone-400">
+              <span className="font-semibold text-stone-700 dark:text-stone-300 inline-flex items-center gap-1">
+                <MonitorDot className="w-3 h-3" /> Dim the screen when the timer starts
+              </span>
+              <br />
+              A dark bedside screen with a big countdown. Tap anywhere to stop.
             </span>
           </label>
         </div>

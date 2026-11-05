@@ -10,6 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PwaNotices } from './components/PwaNotices';
 import { WelcomeFlow, WelcomeResult, markWelcomeDone, shouldShowWelcome } from './components/WelcomeFlow';
 import { RoutinesSection } from './components/RoutinesSection';
+import { SleepScreen } from './components/SleepScreen';
 import {
   BUILT_IN_ROUTINES,
   Routine,
@@ -264,6 +265,22 @@ export default function App() {
   }, []);
 
   const handleCancelSleepTimer = useCallback(() => setSleepEndsAt(null), []);
+
+  // Dark bedside screen (opened from the sleep timer)
+  const [showSleepScreen, setShowSleepScreen] = useState(false);
+  const [sleepDimOnStart, setSleepDimOnStart] = useState<boolean>(() => readStored('prana_sleep_dim_v1') !== 'off');
+  useEffect(() => {
+    writeStored('prana_sleep_dim_v1', sleepDimOnStart ? 'on' : 'off');
+  }, [sleepDimOnStart]);
+  const handleOpenSleepScreen = useCallback(() => setShowSleepScreen(true), []);
+  const handleCloseSleepScreen = useCallback(() => setShowSleepScreen(false), []);
+  /** Tap on the sleep screen: everything fades out and the timer is cancelled */
+  const handleSleepScreenStop = useCallback(() => {
+    setSleepEndsAt(null);
+    soundEngine.sleepStop(2);
+    window.dispatchEvent(new Event('prana:sleep-timer-ended')); // also pauses a YouTube recording
+    setShowSleepScreen(false);
+  }, []);
 
   const sleepRemainingMs = sleepEndsAt === null ? null : Math.max(0, sleepEndsAt - sleepNow);
 
@@ -853,6 +870,25 @@ export default function App() {
       {/* Offline status and "new version ready" prompt */}
       <PwaNotices />
 
+      {showSleepScreen && (
+        <SleepScreen
+          remainingMs={sleepRemainingMs}
+          nowPlaying={
+            !isMainActive
+              ? null
+              : activeRoutine
+                ? activeRoutine.name
+                : currentTrack
+                  ? 'title' in currentTrack
+                    ? currentTrack.title
+                    : currentTrack.focusArea || 'Affirmations'
+                  : null
+          }
+          onStop={handleSleepScreenStop}
+          onClose={handleCloseSleepScreen}
+        />
+      )}
+
       {showWelcome && (
         <WelcomeFlow
           chantScript={chantScript}
@@ -917,6 +953,9 @@ export default function App() {
         onStartSleepTimer={handleStartSleepTimer}
         onExtendSleepTimer={handleExtendSleepTimer}
         onCancelSleepTimer={handleCancelSleepTimer}
+        onOpenSleepScreen={handleOpenSleepScreen}
+        sleepDimOnStart={sleepDimOnStart}
+        setSleepDimOnStart={setSleepDimOnStart}
       />
 
       {/* Security & Multi-Device Cloud Sync Modal */}
