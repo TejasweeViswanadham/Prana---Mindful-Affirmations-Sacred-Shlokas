@@ -112,6 +112,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-10 pb-28">
+      {isVaultLocked && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100">
+          <div className="flex items-center gap-2 text-sm">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>Your journal is locked. Entries are hidden until you unlock it, and nothing new can be saved.</span>
+          </div>
+          <button onClick={onOpenSecurity} className="shrink-0 px-3.5 py-1.5 text-xs font-semibold rounded-lg btn-sunrise text-white cursor-pointer">
+            Unlock
+          </button>
+        </div>
+      )}
+
       {/* Header Banner with Soothing Sanctuary Aesthetic */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 sm:p-8 rounded-3xl glass-card border border-stone-200/80 dark:border-stone-800/80 shadow-2xs">
         <div>

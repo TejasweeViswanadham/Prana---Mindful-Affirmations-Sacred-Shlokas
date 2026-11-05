@@ -108,7 +108,10 @@ export interface EncryptedVault {
   iv: string; // Base64
   ciphertext: string; // Base64
   createdAt: string;
-  checksum: string;
+  /** Only on version-1 vaults */
+  checksum?: string;
+  /** PBKDF2 rounds; missing on version-1 vaults (100k) */
+  iterations?: number;
 }
 
 export type SoundscapeType = 

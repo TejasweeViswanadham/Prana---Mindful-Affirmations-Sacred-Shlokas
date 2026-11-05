@@ -40,6 +40,8 @@ export interface SpeechSegment {
   endsTrack?: boolean;
   /** What the device voice should say if the Gemini voice is unavailable */
   deviceFallback?: { text: string; lang: SpeechLang };
+  /** User-written text: always spoken by the device voice, never sent to a server */
+  private?: boolean;
 }
 
 export interface PlaybackState {
@@ -944,7 +946,8 @@ class SoundEngine {
       return;
     }
 
-    const useCloud = this.settings.engine === 'gemini' && this.cloudDisabledForSession !== this.state.sessionId;
+    const useCloud =
+      this.settings.engine === 'gemini' && !seg.private && this.cloudDisabledForSession !== this.state.sessionId;
     if (useCloud) {
       this.speakCloud(seg);
       return;
@@ -1063,7 +1066,7 @@ class SoundEngine {
     if (existing) return existing;
     if (this.cloudDisabledForSession === session) return null;
     const seg = this.segments[index];
-    if (!seg) return null;
+    if (!seg || seg.private) return null;
     const clip = openCloudClip({
       text: seg.text,
       lang: seg.lang,

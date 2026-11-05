@@ -9,19 +9,67 @@ const STORAGE_KEYS = {
   CLOUD_BACKUPS: 'prana_cloud_backups_v1',
   AUDIO_SETTINGS: 'prana_audio_settings_v1',
   DARK_MODE: 'prana_dark_mode_v1',
+  /** 'passphrase' once the user has protected their journal with a passphrase */
+  VAULT_MODE: 'prana_vault_mode_v1',
+  /** Small encrypted marker used to verify the passphrase even before any entry exists */
+  PASS_CHECK: 'prana_vault_check_v1',
 };
 
-// Default master passphrase for seamless out-of-the-box local encryption
-// Users can also define their own custom privacy PIN / passphrase to lock their vault!
-const DEFAULT_SALT = 'prana-mindful-sanctuary-salt-v1';
+/**
+ * Without a passphrase, entries are scrambled with this built-in key. That keeps
+ * them from being read at a glance, but anyone with this browser profile could
+ * decrypt them — so the app offers a personal passphrase for real protection.
+ */
+const DEVICE_KEY = 'prana-sanctuary-default-key';
+/** Older vaults were written with 100k rounds; new ones use the OWASP-recommended count. */
+const LEGACY_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 600_000;
+
+export class VaultLockedError extends Error {
+  constructor() {
+    super('The journal is locked. Unlock it with your passphrase first.');
+  }
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function parseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export class CryptoStorageService {
-  private cachedKey: CryptoKey | null = null;
+  /** null = no personal passphrase in memory (device key, or locked) */
   private currentPassphrase: string | null = null;
-  private isUnlocked: boolean = false;
+  /**
+   * Vaults that exist but could not be decrypted this session. Writing to them
+   * would destroy the user's entries, so saves are refused until they unlock.
+   */
+  private unreadable = new Set<string>();
 
-  constructor() {
-    // Check if default or custom vault is initialized
+  /** Has the user protected their journal with a personal passphrase? */
+  public hasPassphrase(): boolean {
+    return readStorage(STORAGE_KEYS.VAULT_MODE) === 'passphrase';
+  }
+
+  /** Locked = protected by a passphrase that is not in memory right now. */
+  public isLocked(): boolean {
+    return this.hasPassphrase() && this.currentPassphrase === null;
+  }
+
+  private activePassphrase(): string {
+    if (this.isLocked()) throw new VaultLockedError();
+    return this.currentPassphrase ?? DEVICE_KEY;
   }
 
   // Convert string to Uint8Array buffer
@@ -50,7 +98,7 @@ export class CryptoStorageService {
   }
 
   // Derive AES-GCM 256-bit key using PBKDF2 (100,000 rounds)
-  private async deriveKey(passphrase: string, saltBuf: Uint8Array): Promise<CryptoKey> {
+  private async deriveKey(passphrase: string, saltBuf: Uint8Array, iterations: number): Promise<CryptoKey> {
     const enc = new TextEncoder();
     const keyMaterial = await window.crypto.subtle.importKey(
       'raw',
@@ -64,7 +112,7 @@ export class CryptoStorageService {
       {
         name: 'PBKDF2',
         salt: saltBuf as unknown as BufferSource,
-        iterations: 100000,
+        iterations,
         hash: 'SHA-256'
       },
       keyMaterial,
@@ -74,22 +122,15 @@ export class CryptoStorageService {
     );
   }
 
-  // Compute SHA-256 checksum for tamper detection
-  private async computeChecksum(dataStr: string): Promise<string> {
-    const buf = this.strToBuf(dataStr);
-    const hashBuf = await window.crypto.subtle.digest('SHA-256', buf as unknown as BufferSource);
-    return this.bufToBase64(hashBuf);
-  }
-
   // Encrypt payload object
+  // (AES-GCM already detects tampering; no plaintext hash is stored next to the data)
   public async encryptPayload(data: unknown, passphrase?: string): Promise<EncryptedVault> {
-    const pass = passphrase || this.currentPassphrase || 'prana-sanctuary-default-key';
+    const pass = passphrase ?? this.activePassphrase();
     const jsonStr = JSON.stringify(data);
-    const checksum = await this.computeChecksum(jsonStr);
 
     const salt = window.crypto.getRandomValues(new Uint8Array(16));
     const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const key = await this.deriveKey(pass, salt);
+    const key = await this.deriveKey(pass, salt, PBKDF2_ITERATIONS);
 
     const encryptedBuf = await window.crypto.subtle.encrypt(
       { name: 'AES-GCM', iv: iv as unknown as BufferSource },
@@ -98,23 +139,23 @@ export class CryptoStorageService {
     );
 
     return {
-      version: 1,
+      version: 2,
       salt: this.bufToBase64(salt),
       iv: this.bufToBase64(iv),
       ciphertext: this.bufToBase64(encryptedBuf),
       createdAt: new Date().toISOString(),
-      checksum
+      iterations: PBKDF2_ITERATIONS,
     };
   }
 
   // Decrypt vault payload
   public async decryptPayload<T>(vault: EncryptedVault, passphrase?: string): Promise<T> {
-    const pass = passphrase || this.currentPassphrase || 'prana-sanctuary-default-key';
+    const pass = passphrase ?? this.activePassphrase();
     const salt = this.base64ToBuf(vault.salt);
     const iv = this.base64ToBuf(vault.iv);
     const ciphertext = this.base64ToBuf(vault.ciphertext);
 
-    const key = await this.deriveKey(pass, salt);
+    const key = await this.deriveKey(pass, salt, vault.iterations ?? LEGACY_ITERATIONS);
 
     const decryptedBuf = await window.crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: iv as unknown as BufferSource },
@@ -127,41 +168,87 @@ export class CryptoStorageService {
     return JSON.parse(jsonStr) as T;
   }
 
-  // Unlock vault with passphrase
-  public async unlockVault(passphrase: string): Promise<boolean> {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.VAULT);
-      if (!stored) {
-        // First time initialization
-        this.currentPassphrase = passphrase;
-        this.isUnlocked = true;
-        return true;
-      }
+  private storedVaults(): Array<{ key: string; vault: EncryptedVault }> {
+    return [STORAGE_KEYS.VAULT, STORAGE_KEYS.GUIDED_JOURNAL_VAULT]
+      .map(key => ({ key, vault: parseJson<EncryptedVault | null>(readStorage(key), null) }))
+      .filter((v): v is { key: string; vault: EncryptedVault } => v.vault !== null);
+  }
 
-      const vault: EncryptedVault = JSON.parse(stored);
-      // Try decrypting to verify passphrase
-      await this.decryptPayload(vault, passphrase);
-      this.currentPassphrase = passphrase;
-      this.isUnlocked = true;
-      return true;
+  /** Check a passphrase against the stored journal; true when it opens it. */
+  public async unlockVault(passphrase: string): Promise<boolean> {
+    if (!this.hasPassphrase()) return true;
+    const vaults = this.storedVaults();
+    const check = parseJson<EncryptedVault | null>(readStorage(STORAGE_KEYS.PASS_CHECK), null);
+    if (check) vaults.push({ key: STORAGE_KEYS.PASS_CHECK, vault: check });
+    if (vaults.length === 0) return false;
+    try {
+      // Every stored vault must open, otherwise saving could overwrite one we cannot read
+      for (const { vault } of vaults) await this.decryptPayload(vault, passphrase);
     } catch {
       return false;
     }
+    this.currentPassphrase = passphrase;
+    this.unreadable.clear();
+    return true;
   }
 
-  public lockVault() {
-    this.isUnlocked = false;
+  /** Forget the passphrase. Only meaningful when one has been set. */
+  public lockVault(): boolean {
+    if (!this.hasPassphrase()) return false;
     this.currentPassphrase = null;
-    this.cachedKey = null;
+    return true;
   }
 
-  public isVaultUnlocked(): boolean {
-    return this.isUnlocked || !localStorage.getItem(STORAGE_KEYS.VAULT);
+  /**
+   * Protect (or re-protect) the journal with a new passphrase. Every vault and
+   * backup snapshot is decrypted with the current key and re-encrypted with the
+   * new one before anything is written, so a failure leaves the old data intact.
+   */
+  public async setPassphrase(newPassphrase: string): Promise<void> {
+    await this.reencryptAll(newPassphrase);
+    const check = await this.encryptPayload({ ok: true }, newPassphrase);
+    localStorage.setItem(STORAGE_KEYS.PASS_CHECK, JSON.stringify(check));
+    localStorage.setItem(STORAGE_KEYS.VAULT_MODE, 'passphrase');
+    this.currentPassphrase = newPassphrase;
+  }
+
+  /** Go back to the built-in device key (anyone using this browser can read entries again). */
+  public async removePassphrase(): Promise<void> {
+    await this.reencryptAll(DEVICE_KEY);
+    localStorage.removeItem(STORAGE_KEYS.VAULT_MODE);
+    localStorage.removeItem(STORAGE_KEYS.PASS_CHECK);
+    this.currentPassphrase = null;
+  }
+
+  private async reencryptAll(newPassphrase: string): Promise<void> {
+    const current = this.activePassphrase();
+    if (this.unreadable.size > 0) throw new VaultLockedError();
+    const writes: Array<[string, string]> = [];
+    for (const { key, vault } of this.storedVaults()) {
+      const data = await this.decryptPayload<unknown>(vault, current);
+      writes.push([key, JSON.stringify(await this.encryptPayload(data, newPassphrase))]);
+    }
+    const snapshots: CloudBackupSnapshot[] = [];
+    for (const snap of this.loadCloudBackups()) {
+      try {
+        const data = await this.decryptPayload<unknown>(snap.encryptedVault, current);
+        snapshots.push({ ...snap, encryptedVault: await this.encryptPayload(data, newPassphrase) });
+      } catch {
+        /* a snapshot made with an older key cannot be carried over; drop it */
+      }
+    }
+    writes.push([STORAGE_KEYS.CLOUD_BACKUPS, JSON.stringify(snapshots)]);
+    writes.forEach(([key, value]) => localStorage.setItem(key, value));
+  }
+
+  private assertWritable(key: string) {
+    if (this.isLocked() || this.unreadable.has(key)) throw new VaultLockedError();
   }
 
   // Save reflections encrypted
-  public async saveReflections(reflections: DailyReflection[], customPassphrase?: string): Promise<void> {
-    const vault = await this.encryptPayload(reflections, customPassphrase);
+  public async saveReflections(reflections: DailyReflection[]): Promise<void> {
+    this.assertWritable(STORAGE_KEYS.VAULT);
+    const vault = await this.encryptPayload(reflections);
     localStorage.setItem(STORAGE_KEYS.VAULT, JSON.stringify(vault));
     
     // Save lightweight public metadata for dashboard summaries without exposing thoughts
@@ -175,37 +262,32 @@ export class CryptoStorageService {
 
   // Load reflections
   public async loadReflections(): Promise<DailyReflection[]> {
-    const stored = localStorage.getItem(STORAGE_KEYS.VAULT);
-    if (!stored) {
-      return this.getInitialSampleReflections();
-    }
-
-    try {
-      const vault: EncryptedVault = JSON.parse(stored);
-      return await this.decryptPayload<DailyReflection[]>(vault);
-    } catch {
-      // If encrypted with custom password and currently locked
-      return [];
-    }
+    return this.loadVault(STORAGE_KEYS.VAULT, () => this.getInitialSampleReflections());
   }
 
   // Save Guided Journal Entries encrypted
-  public async saveGuidedJournals(entries: GuidedJournalEntry[], customPassphrase?: string): Promise<void> {
-    const vault = await this.encryptPayload(entries, customPassphrase);
+  public async saveGuidedJournals(entries: GuidedJournalEntry[]): Promise<void> {
+    this.assertWritable(STORAGE_KEYS.GUIDED_JOURNAL_VAULT);
+    const vault = await this.encryptPayload(entries);
     localStorage.setItem(STORAGE_KEYS.GUIDED_JOURNAL_VAULT, JSON.stringify(vault));
   }
 
   // Load Guided Journal Entries
   public async loadGuidedJournals(): Promise<GuidedJournalEntry[]> {
-    const stored = localStorage.getItem(STORAGE_KEYS.GUIDED_JOURNAL_VAULT);
-    if (!stored) {
-      return this.getInitialSampleJournals();
-    }
+    return this.loadVault(STORAGE_KEYS.GUIDED_JOURNAL_VAULT, () => this.getInitialSampleJournals());
+  }
 
+  /** Locked or unreadable vaults load as empty AND are marked read-only, so they are never overwritten. */
+  private async loadVault<T>(key: string, sample: () => T[]): Promise<T[]> {
+    const stored = readStorage(key);
+    if (!stored) return sample();
+    if (this.isLocked()) return [];
     try {
-      const vault: EncryptedVault = JSON.parse(stored);
-      return await this.decryptPayload<GuidedJournalEntry[]>(vault);
+      const data = await this.decryptPayload<T[]>(JSON.parse(stored));
+      this.unreadable.delete(key);
+      return Array.isArray(data) ? data : [];
     } catch {
+      this.unreadable.add(key);
       return [];
     }
   }
@@ -265,8 +347,11 @@ export class CryptoStorageService {
   }
 
   public loadCustomAffirmations(): Affirmation[] {
-    const stored = localStorage.getItem(STORAGE_KEYS.CUSTOM_AFFIRMATIONS);
-    return stored ? JSON.parse(stored) : [];
+    const list = parseJson<unknown>(readStorage(STORAGE_KEYS.CUSTOM_AFFIRMATIONS), []);
+    // Only keep well-formed entries; anything else in storage is ignored
+    return Array.isArray(list)
+      ? (list as Affirmation[]).filter(a => a && typeof a.id === 'string' && typeof a.text === 'string')
+      : [];
   }
 
   // Favorites
@@ -275,8 +360,8 @@ export class CryptoStorageService {
   }
 
   public loadFavorites(): string[] {
-    const stored = localStorage.getItem(STORAGE_KEYS.FAVORITES);
-    return stored ? JSON.parse(stored) : [];
+    const list = parseJson<unknown>(readStorage(STORAGE_KEYS.FAVORITES), []);
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
   }
 
   // Cloud Backup Snapshots Management
@@ -292,7 +377,7 @@ export class CryptoStorageService {
         hour: '2-digit',
         minute: '2-digit'
       }),
-      deviceOrigin: 'Current Device (Encrypted Client Vault)',
+      deviceOrigin: 'Saved in this browser',
       encryptedVault: vault,
       recordsCount: reflections.length
     };
@@ -304,20 +389,22 @@ export class CryptoStorageService {
   }
 
   public loadCloudBackups(): CloudBackupSnapshot[] {
-    const stored = localStorage.getItem(STORAGE_KEYS.CLOUD_BACKUPS);
-    return stored ? JSON.parse(stored) : [];
+    const list = parseJson<unknown>(readStorage(STORAGE_KEYS.CLOUD_BACKUPS), []);
+    return Array.isArray(list) ? (list as CloudBackupSnapshot[]).filter(s => s && s.encryptedVault) : [];
   }
 
   // Export encrypted backup vault file
   public async exportBackupFile(): Promise<void> {
-    const storedVault = localStorage.getItem(STORAGE_KEYS.VAULT);
     const favorites = this.loadFavorites();
     const customAffirmations = this.loadCustomAffirmations();
 
+    // Reflections and journal stay encrypted inside the file
     const exportPackage = {
       app: 'Prana Sanctuary',
       exportDate: new Date().toISOString(),
-      vault: storedVault ? JSON.parse(storedVault) : null,
+      protectedWithPassphrase: this.hasPassphrase(),
+      vault: parseJson<EncryptedVault | null>(readStorage(STORAGE_KEYS.VAULT), null),
+      guidedJournalVault: parseJson<EncryptedVault | null>(readStorage(STORAGE_KEYS.GUIDED_JOURNAL_VAULT), null),
       favorites,
       customAffirmations
     };

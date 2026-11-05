@@ -97,7 +97,9 @@ export default function App() {
   const [guidedJournals, setGuidedJournals] = useState<GuidedJournalEntry[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [cloudSnapshots, setCloudSnapshots] = useState<CloudBackupSnapshot[]>([]);
-  const [isVaultLocked, setIsVaultLocked] = useState<boolean>(false);
+  // With a personal passphrase the journal starts locked on every visit
+  const [isVaultLocked, setIsVaultLocked] = useState<boolean>(() => cryptoStorage.isLocked());
+  const [hasPassphrase, setHasPassphrase] = useState<boolean>(() => cryptoStorage.hasPassphrase());
 
   // Audio Playback & Voice Persona State
   const [currentTrack, setCurrentTrack] = useState<(Affirmation | Shloka | Stotram) | null>(null);
@@ -420,24 +422,37 @@ export default function App() {
   }, []);
 
   // Reflection saving with encryption
+  /** Run a journal write; if the vault is locked (or unreadable) ask for the passphrase instead. */
+  const guardedWrite = useCallback(async (write: () => Promise<void>): Promise<boolean> => {
+    if (cryptoStorage.isLocked()) {
+      setShowSecurityModal(true);
+      return false;
+    }
+    try {
+      await write();
+      return true;
+    } catch (err) {
+      console.warn('[vault] not saved:', (err as Error).message);
+      setShowSecurityModal(true);
+      return false;
+    }
+  }, []);
+
   const handleSaveReflection = useCallback(async (entry: DailyReflection) => {
     const updated = [entry, ...reflections];
-    setReflections(updated);
-    await cryptoStorage.saveReflections(updated);
-  }, [reflections]);
+    if (await guardedWrite(() => cryptoStorage.saveReflections(updated))) setReflections(updated);
+  }, [reflections, guardedWrite]);
 
   // Guided Journal saving & deletion with AES-GCM encryption
   const handleSaveGuidedJournal = useCallback(async (entry: GuidedJournalEntry) => {
     const updated = [entry, ...guidedJournals.filter(j => j.id !== entry.id)];
-    setGuidedJournals(updated);
-    await cryptoStorage.saveGuidedJournals(updated);
-  }, [guidedJournals]);
+    if (await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated))) setGuidedJournals(updated);
+  }, [guidedJournals, guardedWrite]);
 
   const handleDeleteGuidedJournal = useCallback(async (id: string) => {
     const updated = guidedJournals.filter(j => j.id !== id);
-    setGuidedJournals(updated);
-    await cryptoStorage.saveGuidedJournals(updated);
-  }, [guidedJournals]);
+    if (await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated))) setGuidedJournals(updated);
+  }, [guidedJournals, guardedWrite]);
 
   // Custom affirmation creation
   const handleAddCustomAffirmation = useCallback((item: Affirmation) => {
@@ -450,9 +465,32 @@ export default function App() {
 
   // Security & Cloud Sync Handlers
   const handleLockVault = useCallback(() => {
-    cryptoStorage.lockVault();
+    if (!cryptoStorage.lockVault()) return;
     setIsVaultLocked(true);
+    // Take decrypted entries out of memory and off the screen
+    setReflections([]);
+    setGuidedJournals([]);
   }, []);
+
+  const reloadVault = useCallback(async () => {
+    setReflections(await cryptoStorage.loadReflections());
+    setGuidedJournals(await cryptoStorage.loadGuidedJournals());
+    setCloudSnapshots(cryptoStorage.loadCloudBackups());
+  }, []);
+
+  const handleSetPassphrase = useCallback(async (passphrase: string) => {
+    await cryptoStorage.setPassphrase(passphrase);
+    setHasPassphrase(true);
+    setIsVaultLocked(false);
+    await reloadVault();
+  }, [reloadVault]);
+
+  const handleRemovePassphrase = useCallback(async () => {
+    await cryptoStorage.removePassphrase();
+    setHasPassphrase(false);
+    setIsVaultLocked(false);
+    await reloadVault();
+  }, [reloadVault]);
 
   const handleUnlockVault = useCallback(async (passphrase: string) => {
     const success = await cryptoStorage.unlockVault(passphrase);
@@ -471,6 +509,7 @@ export default function App() {
   }, []);
 
   const handleCreateCloudSnapshot = useCallback(async () => {
+    if (cryptoStorage.isLocked()) return;
     const snap = await cryptoStorage.createCloudBackupSnapshot(reflections);
     setCloudSnapshots(prev => [snap, ...prev]);
   }, [reflections]);
@@ -671,8 +710,11 @@ export default function App() {
         isOpen={showSecurityModal}
         onClose={() => setShowSecurityModal(false)}
         isVaultLocked={isVaultLocked}
+        hasPassphrase={hasPassphrase}
         onLockVault={handleLockVault}
         onUnlockVault={handleUnlockVault}
+        onSetPassphrase={handleSetPassphrase}
+        onRemovePassphrase={handleRemovePassphrase}
         onExportBackup={handleExportBackup}
         onCreateCloudSnapshot={handleCreateCloudSnapshot}
         cloudSnapshots={cloudSnapshots}

@@ -114,9 +114,14 @@ function markEnd(segments: SpeechSegment[], pauseAfterMs?: number): SpeechSegmen
 }
 
 export function buildAffirmationSegments(items: Affirmation[]): SpeechSegment[] {
-  return items.flatMap(item =>
-    markEnd(englishSegments(item.text, { trackId: item.id }), BETWEEN_AFFIRMATIONS_PAUSE)
-  );
+  return items.flatMap(item => {
+    const meta = { trackId: item.id };
+    // Affirmations the user wrote themselves stay on the device: device voice only
+    const segments: SpeechSegment[] = item.isCustom
+      ? splitSentences(item.text).map(s => ({ text: s, lang: 'en' as const, pauseAfterMs: 650, meta, private: true }))
+      : englishSegments(item.text, meta);
+    return markEnd(segments, BETWEEN_AFFIRMATIONS_PAUSE);
+  });
 }
 
 export function buildShlokaSegments(shloka: Shloka, script: ChantScript, includeMeaning = true): SpeechSegment[] {

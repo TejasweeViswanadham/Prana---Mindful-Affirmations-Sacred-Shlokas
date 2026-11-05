@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
-import { 
-  X, 
-  Lock, 
-  Unlock, 
-  ShieldCheck, 
-  Cloud, 
-  Download, 
-  Upload, 
-  Key, 
-  Check, 
-  RefreshCw, 
-  AlertCircle 
+import {
+  X,
+  Lock,
+  Unlock,
+  ShieldCheck,
+  HardDrive,
+  Download,
+  Key,
+  Check,
+  AlertCircle,
+  EyeOff,
 } from 'lucide-react';
 import { CloudBackupSnapshot } from '../types';
 
@@ -18,48 +17,114 @@ interface SecuritySyncModalProps {
   isOpen: boolean;
   onClose: () => void;
   isVaultLocked: boolean;
+  hasPassphrase: boolean;
   onLockVault: () => void;
   onUnlockVault: (passphrase: string) => Promise<boolean>;
+  onSetPassphrase: (passphrase: string) => Promise<void>;
+  onRemovePassphrase: () => Promise<void>;
   onExportBackup: () => void;
   onCreateCloudSnapshot: () => Promise<void>;
   cloudSnapshots: CloudBackupSnapshot[];
   onRestoreSnapshot: (snapshot: CloudBackupSnapshot) => void;
 }
 
+const MIN_PASSPHRASE = 8;
+
+const inputClass =
+  'flex-1 min-w-0 px-3 py-2 text-xs bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 rounded-lg text-stone-900 dark:text-stone-100';
+const primaryBtn =
+  'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white btn-sunrise rounded-lg shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+const quietBtn =
+  'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-300 bg-stone-200/80 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 rounded-md transition-colors cursor-pointer disabled:opacity-50';
+
 export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
   isOpen,
   onClose,
   isVaultLocked,
+  hasPassphrase,
   onLockVault,
   onUnlockVault,
+  onSetPassphrase,
+  onRemovePassphrase,
   onExportBackup,
   onCreateCloudSnapshot,
   cloudSnapshots,
   onRestoreSnapshot,
 }) => {
   const [passphrase, setPassphrase] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [showChange, setShowChange] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
   if (!isOpen) return null;
 
+  const flash = (msg: string) => {
+    setErrorMsg('');
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(''), 3000);
+  };
+
+  const close = () => {
+    // Never keep typed passphrases around after the dialog closes
+    setPassphrase('');
+    setNewPass('');
+    setConfirmPass('');
+    setShowChange(false);
+    setErrorMsg('');
+    onClose();
+  };
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passphrase.trim()) {
-      setErrorMsg('Please enter your vault passphrase.');
+    if (!passphrase) {
+      setErrorMsg('Please enter your passphrase.');
       return;
     }
-    setErrorMsg('');
     setIsProcessing(true);
     const success = await onUnlockVault(passphrase);
     setIsProcessing(false);
-    if (success) {
-      setSuccessMsg('Vault successfully decrypted and unlocked.');
-      setPassphrase('');
-      setTimeout(() => setSuccessMsg(''), 2500);
-    } else {
-      setErrorMsg('Invalid passphrase. Unable to decrypt local vault.');
+    setPassphrase('');
+    if (success) flash('Unlocked.');
+    else setErrorMsg('That passphrase did not open your journal.');
+  };
+
+  const handleSetPassphrase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPass.length < MIN_PASSPHRASE) {
+      setErrorMsg(`Use at least ${MIN_PASSPHRASE} characters.`);
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setErrorMsg('The two passphrases do not match.');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      await onSetPassphrase(newPass);
+      setNewPass('');
+      setConfirmPass('');
+      setShowChange(false);
+      flash(hasPassphrase ? 'Passphrase changed.' : 'Your journal is now protected by your passphrase.');
+    } catch {
+      setErrorMsg('Could not re-encrypt your entries. Nothing was changed.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (!window.confirm('Remove your passphrase? Anyone using this browser will be able to read your journal again.')) return;
+    setIsProcessing(true);
+    try {
+      await onRemovePassphrase();
+      flash('Passphrase removed.');
+    } catch {
+      setErrorMsg('Could not remove the passphrase. Nothing was changed.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -67,13 +132,48 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
     setIsProcessing(true);
     await onCreateCloudSnapshot();
     setIsProcessing(false);
-    setSuccessMsg('Encrypted cloud backup snapshot created.');
-    setTimeout(() => setSuccessMsg(''), 2500);
+    flash('Snapshot saved in this browser.');
   };
+
+  const passphraseForm = (
+    <form onSubmit={handleSetPassphrase} className="space-y-2">
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={newPass}
+          onChange={e => setNewPass(e.target.value)}
+          placeholder={`New passphrase (${MIN_PASSPHRASE}+ characters)`}
+          className={inputClass}
+        />
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={confirmPass}
+          onChange={e => setConfirmPass(e.target.value)}
+          placeholder="Type it again"
+          className={inputClass}
+        />
+        <button type="submit" disabled={isProcessing} className={primaryBtn}>
+          <Key className="w-3.5 h-3.5" />
+          {isProcessing ? 'Encrypting…' : hasPassphrase ? 'Change' : 'Set passphrase'}
+        </button>
+      </div>
+      <p className="text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-1.5">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />
+        There is no reset: if you forget this passphrase, your journal cannot be recovered by anyone.
+      </p>
+    </form>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <div className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Privacy and backups"
+        className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -81,19 +181,16 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-serif font-medium text-stone-900 dark:text-stone-100">
-                Privacy, Encryption &amp; Cloud Sync
-              </h3>
+              <h3 className="text-lg font-serif font-medium text-stone-900 dark:text-stone-100">Privacy &amp; Backups</h3>
               <p className="text-xs text-stone-600 dark:text-stone-400">
-                Local AES-GCM 256-bit client encryption for unconditional privacy
+                Your journal never leaves this device. No account, no tracking.
               </p>
             </div>
           </div>
-
           <button
-            onClick={onClose}
+            onClick={close}
             aria-label="Close settings"
-            className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 rounded-md"
+            className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 rounded-md cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -101,117 +198,122 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
 
         {/* Status Alerts */}
         {errorMsg && (
-          <div className="flex items-center gap-2 p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
+          <div role="alert" className="flex items-center gap-2 p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
         {successMsg && (
-          <div className="flex items-center gap-2 p-3 text-xs rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
+          <div role="status" className="flex items-center gap-2 p-3 text-xs rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
             <Check className="w-4 h-4 shrink-0" />
             <span>{successMsg}</span>
           </div>
         )}
 
-        {/* Section 1: Local Vault Encryption Control */}
+        {/* Section 1: Journal protection */}
         <section className="space-y-4 p-5 rounded-xl bg-stone-100/70 dark:bg-stone-950/60 border border-stone-200/80 dark:border-stone-800/80">
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">
-                Vault Security State
+                Journal protection
               </div>
-              <p className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
-                {isVaultLocked
-                  ? 'Locked: Reflections and custom affirmations are encrypted with AES-GCM.'
-                  : 'Unlocked: Active session key in memory. You can set a custom PIN or lock immediately.'}
+              <p className="text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
+                {!hasPassphrase
+                  ? 'Your reflections and journal are stored only in this browser and scrambled with a built-in key. That stops casual reading, but anyone using this browser could open them. Set a passphrase so only you can.'
+                  : isVaultLocked
+                    ? 'Locked. Your reflections and journal are encrypted with your passphrase and hidden until you unlock them.'
+                    : 'Unlocked for now. Entries are encrypted with your passphrase (AES-256-GCM, PBKDF2 600k rounds). Lock when you step away.'}
               </p>
             </div>
-
-            <div className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-800 dark:text-stone-200">
-              {isVaultLocked ? <Lock className="w-3.5 h-3.5 text-amber-500" /> : <Unlock className="w-3.5 h-3.5 text-emerald-500" />}
-              <span>{isVaultLocked ? 'Locked' : 'Unlocked'}</span>
+            <div className="shrink-0 flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-800 dark:text-stone-200">
+              {!hasPassphrase ? (
+                <EyeOff className="w-3.5 h-3.5 text-stone-500" />
+              ) : isVaultLocked ? (
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+              ) : (
+                <Unlock className="w-3.5 h-3.5 text-emerald-500" />
+              )}
+              <span>{!hasPassphrase ? 'No passphrase' : isVaultLocked ? 'Locked' : 'Unlocked'}</span>
             </div>
           </div>
 
-          {isVaultLocked ? (
+          {!hasPassphrase && passphraseForm}
+
+          {hasPassphrase && isVaultLocked && (
             <form onSubmit={handleUnlock} className="flex gap-2">
               <input
                 type="password"
+                autoComplete="current-password"
                 value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Enter vault passphrase or PIN"
-                className="flex-1 px-3 py-2 text-xs bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 rounded-lg text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-1 focus:ring-stone-400"
+                onChange={e => setPassphrase(e.target.value)}
+                placeholder="Enter your passphrase"
+                className={inputClass}
               />
-              <button
-                type="submit"
-                disabled={isProcessing}
-                className="px-4 py-2 text-xs font-semibold text-stone-900 bg-stone-200 dark:bg-stone-100 dark:text-stone-900 hover:bg-stone-300 dark:hover:bg-white rounded-lg shadow-sm transition-colors cursor-pointer"
-              >
-                Unlock
+              <button type="submit" disabled={isProcessing} className={primaryBtn}>
+                <Unlock className="w-3.5 h-3.5" />
+                {isProcessing ? 'Checking…' : 'Unlock'}
               </button>
             </form>
-          ) : (
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-stone-600 dark:text-stone-400">
-                PBKDF2 SHA-256 (100k rounds) + AES-GCM-256 active
-              </span>
-              <button
-                onClick={onLockVault}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-300 bg-stone-200/80 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 rounded-md transition-colors"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Lock Vault Now</span>
-              </button>
+          )}
+
+          {hasPassphrase && !isVaultLocked && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={onLockVault} className={quietBtn}>
+                  <Lock className="w-3.5 h-3.5" /> Lock now
+                </button>
+                <button onClick={() => setShowChange(s => !s)} className={quietBtn}>
+                  <Key className="w-3.5 h-3.5" /> Change passphrase
+                </button>
+                <button onClick={handleRemove} disabled={isProcessing} className={quietBtn}>
+                  Remove passphrase
+                </button>
+              </div>
+              {showChange && passphraseForm}
             </div>
           )}
         </section>
 
-        {/* Section 2: Robust Cloud Backup & Multi-Device Sync Options */}
+        {/* Section 2: Snapshots kept in this browser */}
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                Cloud Backup &amp; Device Synchronization
-              </h4>
+              <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100">Snapshots in this browser</h4>
               <p className="text-xs text-stone-600 dark:text-stone-400">
-                Create timestamped encrypted snapshots to restore across multiple devices
+                Encrypted restore points for your reflections. They live in this browser only — use the download below to keep a copy elsewhere.
               </p>
             </div>
-
             <button
               onClick={handleCreateBackup}
-              disabled={isProcessing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-900 bg-stone-200 dark:bg-stone-100 dark:text-stone-900 hover:bg-stone-300 dark:hover:bg-white rounded-lg shadow-sm transition-colors cursor-pointer"
+              disabled={isProcessing || isVaultLocked}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-900 bg-stone-200 dark:bg-stone-100 dark:text-stone-900 hover:bg-stone-300 dark:hover:bg-white rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>Create Cloud Snapshot</span>
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>Create snapshot</span>
             </button>
           </div>
 
-          {/* Cloud Snapshots list */}
           <div className="space-y-2 max-h-48 overflow-y-auto no-scrollbar">
             {cloudSnapshots.length === 0 ? (
               <div className="p-4 text-center rounded-lg border border-dashed border-stone-300 dark:border-stone-700 text-xs text-stone-600 dark:text-stone-400">
-                No cloud backup snapshots created yet. Tap "Create Cloud Snapshot" to store a verified backup.
+                No snapshots yet.
               </div>
             ) : (
-              cloudSnapshots.map((snap) => (
+              cloudSnapshots.map(snap => (
                 <div
                   key={snap.id}
                   className="p-3 rounded-lg bg-stone-100/50 dark:bg-stone-950/40 border border-stone-200/70 dark:border-stone-800/70 flex items-center justify-between text-xs"
                 >
                   <div>
-                    <div className="font-semibold text-stone-800 dark:text-stone-200">
-                      {snap.formattedDate}
-                    </div>
+                    <div className="font-semibold text-stone-800 dark:text-stone-200">{snap.formattedDate}</div>
                     <div className="text-[11px] text-stone-600 dark:text-stone-400">
                       {snap.recordsCount} encrypted reflections · {snap.deviceOrigin}
                     </div>
                   </div>
-
                   <button
                     onClick={() => onRestoreSnapshot(snap)}
-                    className="px-2.5 py-1 text-[11px] font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-800 rounded transition-colors"
+                    disabled={isVaultLocked}
+                    className="px-2.5 py-1 text-[11px] font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-800 rounded transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Restore
                   </button>
@@ -221,20 +323,19 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
           </div>
         </section>
 
-        {/* Section 3: Hard Disk Export & Import */}
+        {/* Section 3: Export */}
         <section className="space-y-3 pt-2 border-t border-stone-200 dark:border-stone-800">
-          <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">
-            Cold Storage &amp; Manual Export
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onExportBackup}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-stone-800 dark:text-stone-200 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 border border-stone-300 dark:border-stone-700 rounded-lg transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Encrypted .JSON Vault</span>
-            </button>
-          </div>
+          <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">Download a backup</div>
+          <p className="text-xs text-stone-600 dark:text-stone-400">
+            Reflections and journal stay encrypted inside the file. Favourites and your own affirmations are included as plain text.
+          </p>
+          <button
+            onClick={onExportBackup}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-stone-800 dark:text-stone-200 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 border border-stone-300 dark:border-stone-700 rounded-lg transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download backup (.json)</span>
+          </button>
         </section>
       </div>
     </div>

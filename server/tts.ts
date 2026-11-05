@@ -23,8 +23,15 @@ export interface TtsRequest {
 // Read lazily: env files may be loaded after this module is imported
 const model = () => process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
 const MAX_TEXT_CHARS = 1500;
-// Safety valve against runaway costs (per server process)
+const MAX_BODY_BYTES = 8_000;
+// Safety valves against runaway costs (per server process)
 const maxRequestsPerMinute = () => Number(process.env.GEMINI_TTS_MAX_RPM || 30);
+const maxRequestsPerDay = () => Number(process.env.GEMINI_TTS_MAX_PER_DAY || 2000);
+/** One visitor cannot use up everyone's share */
+const maxRequestsPerClientPerMinute = () => Number(process.env.GEMINI_TTS_MAX_RPM_PER_CLIENT || 12);
+
+const LANGS: readonly TtsLang[] = ['en', 'sa', 'te'];
+const VOICE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /** Prebuilt voices used when the Indian voice catalogue is unavailable. */
 const FALLBACK_VOICE: Record<TtsGender, string> = { female: 'Vindemiatrix', male: 'Orus' };
@@ -131,20 +138,61 @@ export class TtsError extends Error {
 }
 
 const recentRequests: number[] = [];
+const perClient = new Map<string, number[]>();
+let day = { start: Date.now(), count: 0 };
 
-/** Validates the request, applies the per-minute cap and builds the Gemini request body. */
-async function prepare(req: TtsRequest, mime: 'audio/wav' | 'audio/l16') {
-  const ai = getClient();
-  if (!ai) throw new TtsError('Gemini API key is not configured on the server', 503);
-  const text = (req.text || '').trim();
+/** Accept only the exact shape the app sends; anything else is rejected, not passed on to Google. */
+function validate(input: unknown): TtsRequest {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TtsError('Invalid request', 400);
+  const r = input as Record<string, unknown>;
+  if (typeof r.text !== 'string') throw new TtsError('Invalid request', 400);
+  const text = r.text.trim();
   if (!text) throw new TtsError('Empty text', 400);
   if (text.length > MAX_TEXT_CHARS) throw new TtsError('Text too long', 413);
-  if (!['en', 'sa', 'te'].includes(req.lang)) throw new TtsError('Unsupported language', 400);
+  if (!LANGS.includes(r.lang as TtsLang)) throw new TtsError('Unsupported language', 400);
+  if (r.gender !== undefined && r.gender !== 'female' && r.gender !== 'male') throw new TtsError('Invalid request', 400);
+  if (r.slow !== undefined && typeof r.slow !== 'boolean') throw new TtsError('Invalid request', 400);
+  if (r.voice !== undefined && r.voice !== null && (typeof r.voice !== 'string' || !VOICE_ID.test(r.voice))) {
+    throw new TtsError('Invalid voice', 400);
+  }
+  return {
+    text,
+    lang: r.lang as TtsLang,
+    gender: r.gender as TtsGender | undefined,
+    slow: r.slow as boolean | undefined,
+    voice: (r.voice as string | null | undefined) || null,
+  };
+}
 
+/** Per-visitor, per-minute and per-day caps; throws 429 when any is exceeded. */
+function takeQuota(client: string) {
   const now = Date.now();
+  if (now - day.start > 86_400_000) day = { start: now, count: 0 };
+  if (day.count >= maxRequestsPerDay()) throw new TtsError('Daily voice limit reached', 429);
+
   while (recentRequests.length && now - recentRequests[0] > 60_000) recentRequests.shift();
   if (recentRequests.length >= maxRequestsPerMinute()) throw new TtsError('Too many voice requests, please wait a moment', 429);
+
+  const mine = (perClient.get(client) || []).filter(t => now - t < 60_000);
+  if (mine.length >= maxRequestsPerClientPerMinute()) throw new TtsError('Too many voice requests, please wait a moment', 429);
+
+  mine.push(now);
+  perClient.set(client, mine);
   recentRequests.push(now);
+  day.count++;
+  // Forget idle visitors so the map cannot grow without bound
+  if (perClient.size > 5000) {
+    for (const [key, times] of perClient) if (!times.some(t => now - t < 60_000)) perClient.delete(key);
+  }
+}
+
+/** Validates the request, applies the caps and builds the Gemini request body. */
+async function prepare(input: unknown, client: string, mime: 'audio/wav' | 'audio/l16') {
+  const req = validate(input);
+  const ai = getClient();
+  if (!ai) throw new TtsError('Gemini API key is not configured on the server', 503);
+  const text = req.text;
+  takeQuota(client);
 
   const voice = await pickVoice(req);
   const language = SPEECH_LANGUAGE[req.lang];
@@ -159,29 +207,31 @@ async function prepare(req: TtsRequest, mime: 'audio/wav' | 'audio/l16') {
     response_format: { type: 'audio', mime_type: mime, ...(mime === 'audio/l16' ? { sample_rate: SAMPLE_RATE } : {}) },
     generation_config: { speech_config: [{ voice, ...(language ? { language } : {}) }] },
   };
-  return { ai, body, voice, text };
+  return { ai, body, voice, text, lang: req.lang };
 }
 
+/** Upstream details stay in the server log; the browser only gets a short, generic reason. */
 function toTtsError(err: unknown): TtsError {
   if (err instanceof TtsError) return err;
   const status = (err as { status?: number }).status;
   const message = (err as Error).message || 'Gemini TTS failed';
+  console.error('[tts] upstream error:', status ?? '', message);
   // Quota / rate limit from Google → tell the client so it can fall back
-  if (status === 429 || /quota|rate limit|resource.?exhausted/i.test(message)) return new TtsError(message, 429);
-  return new TtsError(message, status && status >= 400 && status < 600 ? status : 502);
+  if (status === 429 || /quota|rate limit|resource.?exhausted/i.test(message)) return new TtsError('Voice limit reached', 429);
+  return new TtsError('Voice service unavailable', 502);
 }
 
 export const SAMPLE_RATE = 24000;
 
 /** Whole clip at once (WAV). Used for short previews and as a fallback. */
-export async function synthesize(req: TtsRequest): Promise<Buffer> {
-  const { ai, body, voice, text } = await prepare(req, 'audio/wav');
+export async function synthesize(input: unknown, client: string): Promise<Buffer> {
+  const { ai, body, voice, text, lang } = await prepare(input, client, 'audio/wav');
   const t0 = Date.now();
   try {
     const interaction = await ai.interactions.create(body as never);
     const data = (interaction as { output_audio?: { data?: string } }).output_audio?.data;
     if (!data) throw new TtsError('Gemini returned no audio', 502);
-    console.log(`[tts] ${req.lang} ${text.length} chars voice=${voice} total=${Date.now() - t0}ms`);
+    console.log(`[tts] ${lang} ${text.length} chars voice=${voice} total=${Date.now() - t0}ms`);
     return Buffer.from(data, 'base64');
   } catch (err) {
     throw toTtsError(err);
@@ -192,8 +242,8 @@ export async function synthesize(req: TtsRequest): Promise<Buffer> {
  * Streams raw 16-bit PCM (24 kHz mono) as Gemini generates it, so playback can
  * start within a second or two instead of waiting for the whole verse.
  */
-export async function* synthesizeStream(req: TtsRequest): AsyncGenerator<Buffer> {
-  const { ai, body, voice, text } = await prepare(req, 'audio/l16');
+export async function* synthesizeStream(input: unknown, client: string): AsyncGenerator<Buffer> {
+  const { ai, body, voice, text, lang } = await prepare(input, client, 'audio/l16');
   const t0 = Date.now();
   let first = 0;
   let bytes = 0;
@@ -217,7 +267,7 @@ export async function* synthesizeStream(req: TtsRequest): AsyncGenerator<Buffer>
   }
   if (!bytes) throw new TtsError('Gemini returned no audio', 502);
   const seconds = (bytes / 2 / SAMPLE_RATE).toFixed(1);
-  console.log(`[tts] ${req.lang} ${text.length} chars voice=${voice} first-audio=${first}ms total=${Date.now() - t0}ms audio=${seconds}s`);
+  console.log(`[tts] ${lang} ${text.length} chars voice=${voice} first-audio=${first}ms total=${Date.now() - t0}ms audio=${seconds}s`);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,13 +276,28 @@ export async function* synthesizeStream(req: TtsRequest): AsyncGenerator<Buffer>
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', chunk => {
-      raw += chunk;
-      if (raw.length > 20_000) reject(new TtsError('Request too large', 413));
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+      reject(new TtsError('Expected JSON', 415));
+      return;
+    }
+    if (Number(req.headers['content-length'] || 0) > MAX_BODY_BYTES) {
+      reject(new TtsError('Request too large', 413));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new TtsError('Request too large', 413));
+        req.destroy(); // stop reading instead of buffering an endless body
+        return;
+      }
+      chunks.push(chunk);
     });
     req.on('end', () => {
       try {
+        const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(new TtsError('Invalid JSON', 400));
@@ -245,24 +310,54 @@ function readJson(req: IncomingMessage): Promise<unknown> {
 function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(body));
+}
+
+/** Who is calling, for the per-visitor limit. Proxy headers are trusted only when TRUST_PROXY=1. */
+function clientId(req: IncomingMessage): string {
+  if (process.env.TRUST_PROXY === '1') {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (fwd) return fwd;
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+/**
+ * Browsers label every request with where it came from. Refuse voice requests
+ * that another website tries to make on a visitor's behalf.
+ */
+function isCrossSite(req: IncomingMessage): boolean {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return true;
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      return new URL(origin).host !== req.headers.host;
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function ttsMiddleware() {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = new URL(req.url || '/', 'http://localhost');
     if (!url.pathname.startsWith('/api/tts')) return next();
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (isCrossSite(req)) return sendJson(res, 403, { error: 'Forbidden' });
     try {
       if (url.pathname === '/api/tts/status' && req.method === 'GET') {
         return sendJson(res, 200, ttsStatus());
       }
       if (url.pathname === '/api/tts/voices' && req.method === 'GET') {
         const lang = (url.searchParams.get('lang') || 'en') as TtsLang;
+        if (!LANGS.includes(lang)) return sendJson(res, 400, { error: 'Unsupported language' });
         return sendJson(res, 200, { voices: await listVoices(lang) });
       }
       if (url.pathname === '/api/tts/stream' && req.method === 'POST') {
-        const body = (await readJson(req)) as TtsRequest;
-        const chunks = synthesizeStream(body);
+        const chunks = synthesizeStream(await readJson(req), clientId(req));
         // Wait for the first chunk so errors (no key, quota) can still be sent as JSON
         const first = await chunks.next();
         res.statusCode = 200;
@@ -281,8 +376,7 @@ export function ttsMiddleware() {
         return;
       }
       if (url.pathname === '/api/tts' && req.method === 'POST') {
-        const body = (await readJson(req)) as TtsRequest;
-        const wav = await synthesize(body);
+        const wav = await synthesize(await readJson(req), clientId(req));
         res.statusCode = 200;
         res.setHeader('Content-Type', 'audio/wav');
         res.setHeader('Cache-Control', 'no-store');
@@ -292,7 +386,8 @@ export function ttsMiddleware() {
     } catch (err) {
       const status = err instanceof TtsError ? err.status : 500;
       if (status >= 500) console.error('[tts]', (err as Error).message);
-      return sendJson(res, status, { error: (err as Error).message });
+      // Only our own short messages go back to the browser, never stack traces or internals
+      return sendJson(res, status, { error: err instanceof TtsError ? err.message : 'Server error' });
     }
   };
 }

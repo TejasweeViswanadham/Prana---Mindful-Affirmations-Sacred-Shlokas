@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 import {ttsMiddleware} from './server/tts.ts';
+import {securityHeaders} from './server/security.ts';
 
 /** Serves the Gemini voice API (/api/tts) from the dev and preview servers. */
 function geminiTtsApi(): Plugin {
@@ -12,6 +13,9 @@ function geminiTtsApi(): Plugin {
       server.middlewares.use(ttsMiddleware());
     },
     configurePreviewServer(server) {
+      // Preview behaves like production, including the strict security headers.
+      // (Not used in dev: hot reload needs inline scripts that the policy blocks.)
+      server.middlewares.use(securityHeaders());
       server.middlewares.use(ttsMiddleware());
     },
   };

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { 
   X, 
   Smartphone, 
@@ -22,18 +23,29 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
+
+  // The address this app is being served from (no hard-coded server)
+  const publicAppUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+  // The QR code is drawn on this device; the link is never sent to a QR service
+  useEffect(() => {
+    if (!isOpen || !publicAppUrl) return;
+    let cancelled = false;
+    QRCode.toDataURL(publicAppUrl, { width: 256, margin: 1, color: { dark: '#161817', light: '#ffffff' } })
+      .then(url => {
+        if (!cancelled) setQrCodeUrl(url);
+      })
+      .catch(() => setQrCodeUrl(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, publicAppUrl]);
 
   if (!isOpen) return null;
 
-  // The public shared cloud URL accessible from any device or phone worldwide
-  const publicAppUrl = typeof window !== 'undefined' && window.location.href
-    ? window.location.origin
-    : 'https://ais-pre-gyv4462gbf24opchtwqibw-50210711097.asia-northeast1.run.app';
-
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(publicAppUrl)}&color=161817&bgcolor=ffffff&format=svg`;
-
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(publicAppUrl);
+    navigator.clipboard?.writeText(publicAppUrl).catch(() => undefined);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -82,23 +94,21 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
 
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
             <ShieldCheck className="w-4 h-4 mx-auto mb-1 text-stone-600 dark:text-stone-400" />
-            <div className="text-[11px] font-bold">Private Vault</div>
-            <div className="text-[9px] text-stone-600 dark:text-stone-400">AES-256 encrypted</div>
+            <div className="text-[11px] font-bold">Private</div>
+            <div className="text-[9px] text-stone-600 dark:text-stone-400">No accounts, no tracking</div>
           </div>
         </div>
 
         {/* QR Code Section for Camera Scan */}
         <div className="p-5 rounded-2xl bg-stone-50 dark:bg-stone-800/40 border border-stone-200 dark:border-stone-700 flex flex-col sm:flex-row items-center gap-5">
           <div className="bg-white p-2.5 rounded-2xl shadow-sm border border-stone-200 shrink-0">
-            <img
-              src={qrCodeUrl}
-              alt="Scan QR code with phone camera"
-              className="w-32 h-32 rounded-lg"
-              onError={(e) => {
-                // Fallback icon if image server is unreachable
-                (e.target as HTMLElement).style.display = 'none';
-              }}
-            />
+            {qrCodeUrl ? (
+              <img src={qrCodeUrl} alt="Scan QR code with phone camera" className="w-32 h-32 rounded-lg" />
+            ) : (
+              <div className="w-32 h-32 flex items-center justify-center text-stone-400">
+                <QrCode className="w-10 h-10" />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 text-center sm:text-left">

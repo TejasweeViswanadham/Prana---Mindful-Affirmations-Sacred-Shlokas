@@ -129,8 +129,8 @@ export const Navigation: React.FC<NavigationProps> = ({
 
           <button
             onClick={onOpenSecurity}
-            title={isVaultLocked ? 'Vault Encrypted & Locked' : 'Vault Unlocked (AES-256)'}
-            aria-label="Security & Cloud Sync Settings"
+            title={isVaultLocked ? 'Journal locked' : 'Privacy & backups'}
+            aria-label="Privacy and backups"
             className="p-2 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800/60 rounded-xl transition-colors"
           >
             {isVaultLocked ? (

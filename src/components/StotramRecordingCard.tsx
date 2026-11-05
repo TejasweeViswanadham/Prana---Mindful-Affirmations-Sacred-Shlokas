@@ -29,7 +29,8 @@ export const StotramRecordingCard: React.FC<StotramRecordingCardProps> = ({ stot
   const watchUrl = rec ? `https://www.youtube.com/watch?v=${rec.youtubeId}` : '';
 
   const postToPlayer = (message: object) => {
-    iframeRef.current?.contentWindow?.postMessage(JSON.stringify(message), '*');
+    // Address the YouTube player only, never "any window"
+    iframeRef.current?.contentWindow?.postMessage(JSON.stringify(message), YT_ORIGINS[0]);
   };
 
   // Pause the video whenever Prana starts speaking or chanting
@@ -160,14 +161,13 @@ export const StotramRecordingCard: React.FC<StotramRecordingCardProps> = ({ stot
             aria-label={`Play ${rec.title}`}
             className="group absolute inset-0 w-full h-full cursor-pointer"
           >
-            <img
-              src={`https://i.ytimg.com/vi/${rec.youtubeId}/hqdefault.jpg`}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-95 transition-opacity"
-            />
+            {/* Local artwork instead of YouTube's thumbnail: nothing is fetched from Google until you press play */}
+            <span className="absolute inset-0 bg-gradient-to-br from-amber-700 via-rose-800 to-violet-900 opacity-90 group-hover:opacity-100 transition-opacity" />
+            <span className="absolute inset-0 flex items-center justify-center text-[9rem] leading-none text-white/10 select-none font-devanagari" aria-hidden="true">ॐ</span>
             <span className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-stone-950/10 to-transparent" />
+            <span className="absolute right-3 top-3 text-[10px] font-medium text-white/80 bg-black/30 rounded-full px-2 py-0.5">
+              Plays from YouTube
+            </span>
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="w-16 h-16 rounded-full btn-sunrise text-white flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform">
                 <Play className="w-7 h-7 ml-1" fill="currentColor" />
