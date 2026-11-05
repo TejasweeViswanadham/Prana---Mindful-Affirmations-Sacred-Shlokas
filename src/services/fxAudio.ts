@@ -160,6 +160,107 @@ class FxAudioService {
       /* ignore audio errors */
     }
   }
+
+  /**
+   * Soft cue at the start of each breathing phase: a gentle rising tone for the
+   * in-breath, falling for the out-breath, and a quiet tick for holds and rests.
+   */
+  public breathTone(kind: 'inhale' | 'hold' | 'exhale' | 'rest') {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      if (kind === 'inhale' || kind === 'exhale') {
+        const [from, to] = kind === 'inhale' ? [261.6, 392] : [392, 261.6];
+        osc.frequency.setValueAtTime(from, now);
+        osc.frequency.exponentialRampToValueAtTime(to, now + 0.9);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+        osc.start(now);
+        osc.stop(now + 1.15);
+      } else {
+        osc.frequency.setValueAtTime(kind === 'hold' ? 523.3 : 440, now);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      }
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+    } catch {
+      /* ignore audio errors */
+    }
+  }
+
+  /**
+   * A low, bee-like hum to hum along with during Bhramari. Fades in and out over
+   * `seconds`; returns a function that stops it early (e.g. on pause).
+   */
+  public startHum(seconds: number): () => void {
+    const ctx = this.getContext();
+    if (!ctx) return () => undefined;
+    try {
+      const now = ctx.currentTime;
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, now);
+      out.gain.exponentialRampToValueAtTime(0.09, now + 0.6);
+      out.gain.setValueAtTime(0.09, now + Math.max(0.7, seconds - 0.8));
+      out.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+
+      // Soften the buzz so it sounds like a gentle hum, not a buzzer
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 700;
+      filter.connect(out);
+      out.connect(ctx.destination);
+
+      const nodes: OscillatorNode[] = [];
+      for (const [freq, type, level] of [
+        [130.8, 'triangle', 1],
+        [261.6, 'sine', 0.35],
+        [131.6, 'sine', 0.5], // slight detune gives the "bee" shimmer
+      ] as Array<[number, OscillatorType, number]>) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.value = level;
+        osc.connect(g);
+        g.connect(filter);
+        osc.start(now);
+        osc.stop(now + seconds + 0.05);
+        nodes.push(osc);
+      }
+      // Gentle vibrato
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = 5;
+      lfoGain.gain.value = 1.5;
+      lfo.connect(lfoGain);
+      nodes.forEach(o => lfoGain.connect(o.frequency));
+      lfo.start(now);
+      lfo.stop(now + seconds + 0.05);
+      nodes.push(lfo);
+
+      return () => {
+        const t = ctx.currentTime;
+        try {
+          out.gain.cancelScheduledValues(t);
+          out.gain.setValueAtTime(Math.max(0.0001, out.gain.value), t);
+          out.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+          nodes.forEach(n => n.stop(t + 0.3));
+        } catch {
+          /* already stopped */
+        }
+      };
+    } catch {
+      return () => undefined;
+    }
+  }
 }
 
 export const fxAudio = new FxAudioService();

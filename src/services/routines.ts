@@ -10,8 +10,9 @@ import { Affirmation, Category, Shloka, Stotram } from '../types';
 import { ChantScript, SpeechSegment } from './soundEngine';
 import { buildAffirmationSegments, buildShlokaSegments, buildStotramOpeningSegments } from './chantBuilder';
 import { localDateKey } from './activityLog';
+import { BREATH_PATTERNS, BreathPatternId, cycleSeconds, isBreathPatternId } from '../data/breathPatterns';
 
-export type BreathPattern = 'box' | 'relax';
+export type BreathPattern = BreathPatternId;
 export type AffirmationSource = Category | 'favorites';
 
 export type RoutineStep =
@@ -104,7 +105,7 @@ function cleanStep(raw: unknown): RoutineStep | null {
     case 'stotram':
       return typeof s.id === 'string' ? { kind: 'stotram', id: s.id, verses: clampInt(s.verses, 0, 200, 0) } : null;
     case 'breathing':
-      return { kind: 'breathing', pattern: s.pattern === 'relax' ? 'relax' : 'box', minutes: clampInt(s.minutes, 1, 15, 2) };
+      return { kind: 'breathing', pattern: isBreathPatternId(s.pattern) ? s.pattern : 'box', minutes: clampInt(s.minutes, 1, 15, 2) };
     case 'silence':
       return { kind: 'silence', minutes: clampInt(s.minutes, 1, 30, 1) };
     default:
@@ -202,8 +203,10 @@ export function stepLabel(step: RoutineStep, lib: RoutineLibrary): string {
       const title = lib.stotras.find(s => s.id === step.id)?.title.replace(/\s*\(.*\)\s*/, '') ?? 'Stotram';
       return step.verses > 0 ? `${title} · ${step.verses} verses` : `${title} · all verses`;
     }
-    case 'breathing':
-      return `${step.pattern === 'box' ? 'Box' : '4-7-8'} breathing · ${step.minutes} min`;
+    case 'breathing': {
+      const p = BREATH_PATTERNS[step.pattern] ?? BREATH_PATTERNS.box;
+      return `${p.id === 'box' ? 'Box breathing' : p.id === 'relax' ? '4-7-8 breathing' : p.name} · ${step.minutes} min`;
+    }
     case 'silence':
       return `Quiet stillness · ${step.minutes} min`;
   }
@@ -247,33 +250,23 @@ export function routineMinutes(routine: Routine, lib: RoutineLibrary): number {
 // Building the session
 // ---------------------------------------------------------------------------
 
-const BREATH: Record<BreathPattern, Array<{ cue: string; seconds: number }>> = {
-  box: [
-    { cue: 'Breathe in', seconds: 4 },
-    { cue: 'Hold', seconds: 4 },
-    { cue: 'Breathe out', seconds: 4 },
-    { cue: 'Hold', seconds: 4 },
-  ],
-  relax: [
-    { cue: 'Breathe in', seconds: 4 },
-    { cue: 'Hold', seconds: 7 },
-    { cue: 'Breathe out slowly', seconds: 8 },
-  ],
-};
-/** Roughly how long a short cue takes to say, taken off the pause so the rhythm stays true */
-const CUE_MS = 700;
+/** Roughly how long a cue takes to say, taken off the pause so the rhythm stays true */
+const speechMs = (text: string) => Math.max(500, text.split(/\s+/).length * 330);
 
 function cue(text: string, pauseAfterMs: number, meta: SpeechSegment['meta']): SpeechSegment {
   return { text, lang: 'en', pauseAfterMs, exactPause: true, deviceOnly: true, meta };
 }
 
 function breathingSegments(step: Extract<RoutineStep, { kind: 'breathing' }>, meta: SpeechSegment['meta']): SpeechSegment[] {
-  const phases = BREATH[step.pattern];
-  const cycleSeconds = phases.reduce((s, p) => s + p.seconds, 0);
-  const cycles = Math.max(2, Math.round((step.minutes * 60) / cycleSeconds));
-  const out: SpeechSegment[] = [cue("Let's breathe together. Settle in, and let your shoulders soften.", 1500, meta)];
+  const pattern = BREATH_PATTERNS[step.pattern] ?? BREATH_PATTERNS.box;
+  const cycles = Math.max(2, Math.round((step.minutes * 60) / cycleSeconds(pattern)));
+  const out: SpeechSegment[] = [cue(pattern.intro, 2000, meta)];
   for (let c = 0; c < cycles; c++) {
-    for (const ph of phases) out.push(cue(ph.cue, Math.max(500, ph.seconds * 1000 - CUE_MS), meta));
+    for (const ph of pattern.phases) {
+      // Explain on the first round; short cues afterwards so the voice stays out of the way
+      const text = c === 0 ? ph.cue : ph.shortCue;
+      out.push(cue(text, Math.max(400, ph.seconds * 1000 - speechMs(text)), meta));
+    }
   }
   out.push(cue('Breathe naturally.', 1500, meta));
   return out;

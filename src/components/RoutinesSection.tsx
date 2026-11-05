@@ -30,6 +30,7 @@ import {
   stepLabel,
 } from '../services/routines';
 import { useDialog } from '../hooks/useDialog';
+import { BREATH_PATTERNS, BREATH_PATTERN_IDS, BreathPatternId } from '../data/breathPatterns';
 
 const ICON: Record<Routine['icon'], React.ReactNode> = {
   sunrise: <Sunrise className="w-5 h-5" />,
@@ -366,9 +367,12 @@ const RoutineEditor: React.FC<RoutineEditorProps> = ({ initial, lib, canDelete, 
                   )}
                   {s.kind === 'breathing' && (
                     <>
-                      <select aria-label="Breathing pattern" value={s.pattern} onChange={e => update(i, { ...s, pattern: e.target.value as 'box' | 'relax' })} className={selectClass}>
-                        <option value="box">Box breathing (4-4-4-4)</option>
-                        <option value="relax">Relaxing (4-7-8)</option>
+                      <select aria-label="Breathing pattern" value={s.pattern} onChange={e => update(i, { ...s, pattern: e.target.value as BreathPatternId })} className={selectClass}>
+                        {BREATH_PATTERN_IDS.map(id => (
+                          <option key={id} value={id}>
+                            {BREATH_PATTERNS[id].name} ({BREATH_PATTERNS[id].rhythm})
+                          </option>
+                        ))}
                       </select>
                       <select aria-label="Minutes" value={s.minutes} onChange={e => update(i, { ...s, minutes: Number(e.target.value) })} className={selectClass}>
                         {[1, 2, 3, 5, 10].map(n => <option key={n} value={n}>{n} min</option>)}

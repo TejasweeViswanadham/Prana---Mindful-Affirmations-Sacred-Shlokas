@@ -1250,6 +1250,36 @@ class SoundEngine {
   public isSpeechActive(): boolean {
     return this.state.status !== 'idle';
   }
+
+  /**
+   * Say a short cue ("Breathe in") with the device's English voice, outside any
+   * session. Used by the Breathe dialog. Does nothing while a recitation is
+   * actually speaking, so it never talks over or interrupts one.
+   */
+  public speakCue(text: string) {
+    if (!this.speechSynth || this.state.status === 'playing') return;
+    try {
+      this.speechSynth.cancel(); // drop a cue that is still queued, so cues stay on the beat
+      const u = new SpeechSynthesisUtterance(text);
+      const voice = this.pickVoice('en');
+      if (voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      } else {
+        u.lang = 'en-IN';
+      }
+      u.rate = 0.9;
+      u.pitch = this.settings.style === 'vedic-chant' ? 0.94 : 1;
+      u.volume = this.settings.volume;
+      this.speechSynth.speak(u);
+    } catch {
+      /* speech unavailable */
+    }
+  }
+
+  public cancelCue() {
+    if (this.state.status === 'idle') this.speechSynth?.cancel();
+  }
 }
 
 export const soundEngine = new SoundEngine();
