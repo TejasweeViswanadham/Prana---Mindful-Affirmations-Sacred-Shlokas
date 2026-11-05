@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useDialog } from '../hooks/useDialog';
 import { X, Sparkles, Volume2, Plus, Check } from 'lucide-react';
 import { Affirmation, Category } from '../types';
 import { soundEngine } from '../services/soundEngine';
@@ -19,6 +20,9 @@ export const CustomAffirmationModal: React.FC<CustomAffirmationModalProps> = ({
   const [intention, setIntention] = useState('');
   const [focusArea, setFocusArea] = useState('');
   const [isTestingSpeech, setIsTestingSpeech] = useState(false);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(dialogRef, isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -42,7 +46,7 @@ export const CustomAffirmationModal: React.FC<CustomAffirmationModalProps> = ({
       intention: intention.trim() || 'Conscious personal manifestation',
       focusArea: focusArea.trim() || 'Personal Growth',
       isFavorite: true,
-      playCount: 1,
+      playCount: 0,
       isCustom: true,
       createdAt: new Date().toISOString()
     };
@@ -56,7 +60,7 @@ export const CustomAffirmationModal: React.FC<CustomAffirmationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <div className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Create your own affirmation" className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-3">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-stone-700 dark:text-stone-300" />

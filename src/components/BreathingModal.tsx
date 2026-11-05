@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useDialog } from '../hooks/useDialog';
 import { X, Play, Pause, RotateCcw, Wind, Bell } from 'lucide-react';
 import { soundEngine } from '../services/soundEngine';
 
@@ -76,6 +77,9 @@ export const BreathingModal: React.FC<BreathingModalProps> = ({
     return () => clearInterval(timer);
   }, [isActive, phase, technique]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(dialogRef, isOpen, onClose);
+
   if (!isOpen) return null;
 
   const isExpanding = phase === 'Inhale';
@@ -83,7 +87,7 @@ export const BreathingModal: React.FC<BreathingModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <div className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 text-center">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Guided breathing" className="bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 text-center max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">

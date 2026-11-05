@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useDialog } from '../hooks/useDialog';
 import QRCode from 'qrcode';
 import { 
   X, 
@@ -42,6 +43,9 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
     };
   }, [isOpen, publicAppUrl]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(dialogRef, isOpen, onClose);
+
   if (!isOpen) return null;
 
   const handleCopyLink = () => {
@@ -52,7 +56,7 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-800 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Open on your phone" className="bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-800 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -88,8 +92,8 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
 
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
             <Wifi className="w-4 h-4 mx-auto mb-1 text-stone-600 dark:text-stone-400" />
-            <div className="text-[11px] font-bold">Offline First</div>
-            <div className="text-[9px] text-stone-600 dark:text-stone-400">Caches to phone</div>
+            <div className="text-[11px] font-bold">Home Screen</div>
+            <div className="text-[9px] text-stone-600 dark:text-stone-400">Opens like an app</div>
           </div>
 
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">

@@ -39,6 +39,8 @@ interface StotrasViewProps {
   onIncrementRepetition: () => void;
   onSetTargetRepetitions: (count: number) => void;
   onResetMala: () => void;
+  /** Tells the app which stotram is on screen, so an idle player bar can follow it */
+  onBrowse?: (item: Stotram) => void;
 }
 
 export const StotrasView: React.FC<StotrasViewProps> = ({
@@ -54,6 +56,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   onIncrementRepetition,
   onSetTargetRepetitions,
   onResetMala,
+  onBrowse,
 }) => {
   const [selectedStotramId, setSelectedStotramId] = useState<string>(stotras[0]?.id || '');
   const [scriptLang, setScriptLang] = useState<ScriptLanguage>('english');
@@ -63,6 +66,9 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
   const mainRef = useRef<HTMLElement>(null);
 
   const activeStotram = stotras.find(s => s.id === selectedStotramId) || stotras[0];
+  useEffect(() => {
+    if (activeStotram) onBrowse?.(activeStotram);
+  }, [activeStotram?.id]);
   const isSelectedActive = currentTrackId === activeStotram?.id && (isPlaying || isPaused);
   const isSelectedPlaying = isSelectedActive && isPlaying;
 
@@ -238,7 +244,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
 
               <button
                 onClick={() => onToggleFavorite(activeStotram.id)}
-                title={activeStotram.isFavorite ? 'Saved in vault' : 'Save for offline chanting'}
+                title={activeStotram.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
                 className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
                   activeStotram.isFavorite
                     ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400'

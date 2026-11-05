@@ -100,6 +100,14 @@
   font-family: var(--font-devanagari);
 }
 
+/* Sanskrit compounds can be one very long "word"; let them wrap instead of
+   running off the card on narrow phone screens. */
+.font-telugu,
+.font-translit,
+.font-devanagari {
+  overflow-wrap: anywhere;
+}
+
 /* Custom smooth transitions for mindfulness theme */
 * {
   transition-property: background-color, border-color, color, fill, stroke;

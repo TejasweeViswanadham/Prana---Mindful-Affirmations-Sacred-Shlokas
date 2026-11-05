@@ -22,10 +22,12 @@ import {
 } from 'lucide-react';
 import { GuidedJournalEntry, MoodRating, DailyReflection } from '../types';
 import { fxAudio } from '../services/fxAudio';
+import { activityLog, localDateKey } from '../services/activityLog';
 
 interface ThreeGoodThingsFormProps {
-  onSaveToJournal: (entry: GuidedJournalEntry) => void;
-  onSaveReflection?: (reflection: DailyReflection) => void;
+  /** Resolves true once stored (false if the journal is locked) */
+  onSaveToJournal: (entry: GuidedJournalEntry) => Promise<boolean>;
+  onSaveReflection?: (reflection: DailyReflection) => Promise<boolean>;
   onDeleteEntry?: (id: string) => void;
   isVaultLocked?: boolean;
   onOpenSecurity?: () => void;
@@ -81,7 +83,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
   const [moodRating, setMoodRating] = useState<MoodRating>(5);
   const [selectedTags, setSelectedTags] = useState<string[]>(['Grateful', 'Abundant', 'Radiant Glow']);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateKey();
 
   // Filter 3 Good Things and gratitude entries from existing guided journals
   const gratitudeEntries = useMemo(() => {
@@ -174,7 +176,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!item1.trim() || !item2.trim() || !item3.trim()) {
@@ -214,11 +216,12 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
       threeGoodThings: structuredThings
     };
 
-    // Save to encrypted guided journal collection
-    onSaveToJournal(journalEntry);
+    // Save to encrypted guided journal collection; stop if the journal refused it (locked)
+    if (!(await onSaveToJournal(journalEntry))) return;
 
     // Also mirror gratitude into daily reflections if handler is present
     if (onSaveReflection) {
+      const today = activityLog.today();
       const dailyReflection: DailyReflection = {
         id: 'ref_3gt_' + Date.now(),
         date: todayStr,
@@ -229,12 +232,13 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
         morningIntention: `Daily Gratitude: ${structuredThings[0].thing}`,
         gratitudeList: [structuredThings[0].thing, structuredThings[1].thing, structuredThings[2].thing],
         eveningReflection: `Anchored in gratitude for three blessings today. Heart remains serene and full.`,
-        affirmationsListened: 3,
-        shlokasChanted: 1,
-        mindfulMinutes: 10,
+        // Today's real practice, not invented numbers
+        affirmationsListened: today.affirmations,
+        shlokasChanted: today.chants,
+        mindfulMinutes: Math.round(today.seconds / 60),
         guidedJournalNotes: formattedContent
       };
-      onSaveReflection(dailyReflection);
+      await onSaveReflection(dailyReflection);
     }
 
     // Gentle singing bowl chime
@@ -538,7 +542,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
             <div className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 bg-stone-100 dark:bg-stone-800 px-3.5 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700">
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                Protected with zero-knowledge AES-256 client-side encryption.
+                Encrypted and kept only on this device.
               </span>
             </div>
 
@@ -664,7 +668,7 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
                       <div className="flex items-center gap-2 self-end sm:self-auto">
                         <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium mr-2">
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>AES-256 Vault</span>
+                          <span>Encrypted</span>
                         </div>
 
                         <button

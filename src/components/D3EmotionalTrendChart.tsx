@@ -49,13 +49,17 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
 
   // Render D3 chart
   useEffect(() => {
-    if (!svgRef.current || chartData.length === 0) return;
+    if (!svgRef.current) return;
 
     const svg = d3.select(svgRef.current);
+    // Always clear first, so an emptied journal (e.g. after locking) leaves no old drawing behind
     svg.selectAll('*').remove();
+    if (chartData.length === 0) return;
 
     const { width, height } = dimensions;
-    const margin = { top: 30, right: 35, bottom: 45, left: 96 };
+    // Narrow screens show just the number on the left axis, wide ones the full label
+    const compactLabels = width < 560;
+    const margin = { top: 30, right: 35, bottom: 45, left: compactLabels ? 36 : 132 };
     const innerWidth = width - margin.left - margin.right;
     const innerHeight = height - margin.top - margin.bottom;
 
@@ -133,7 +137,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
         .attr('y', y + 3.5)
         .attr('text-anchor', 'end')
         .attr('class', 'text-[10px] font-mono fill-stone-500 dark:fill-stone-400 font-medium')
-        .text(levelLabels[lvl] || lvl);
+        .text(compactLabels ? String(lvl) : levelLabels[lvl] || lvl);
     });
 
     // 30-Day Mean Reference Guideline
@@ -204,10 +208,16 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
     });
 
     // X-Axis (Date intervals)
-    const tickCount = Math.min(8, Math.max(4, Math.floor(innerWidth / 70)));
+    // Evenly spaced day ticks. (d3's automatic ticks add one at every month
+    // boundary, which made labels like "Oct 31" and "Nov 01" collide.)
+    const tickCount = Math.min(8, Math.max(3, Math.floor(innerWidth / 80)));
+    const [startDate, endDate] = xScale.domain();
+    const spanDays = Math.max(1, d3.timeDay.count(startDate, endDate));
+    const step = Math.max(1, Math.ceil(spanDays / (tickCount - 1)));
+    const tickValues = d3.range(0, spanDays + 1, step).map(i => d3.timeDay.offset(d3.timeDay.floor(startDate), i));
     const xAxis = d3
       .axisBottom<Date>(xScale)
-      .ticks(tickCount)
+      .tickValues(tickValues)
       .tickFormat((d) => d3.timeFormat('%b %d')(d as Date))
       .tickSize(0)
       .tickPadding(12);
@@ -286,6 +296,15 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
         ref={containerRef}
         className="relative w-full rounded-2xl bg-stone-50/70 dark:bg-stone-900/60 border border-stone-200/90 dark:border-stone-800/90 p-2 sm:p-4 shadow-xs overflow-hidden"
       >
+        {chartData.length < 2 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
+            <p className="max-w-sm text-sm text-stone-600 dark:text-stone-400 bg-white/80 dark:bg-stone-900/80 rounded-xl px-4 py-3">
+              {chartData.length === 0
+                ? 'Your mood trend will appear here after a couple of daily check-ins.'
+                : 'One check-in so far. Come back tomorrow to start seeing your trend.'}
+            </p>
+          </div>
+        )}
         <svg
           ref={svgRef}
           width={dimensions.width}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Sparkles, 
   Lock, 
@@ -17,12 +17,14 @@ import { EMOTION_TAGS } from '../data/library';
 import { D3EmotionalTrendChart } from './D3EmotionalTrendChart';
 import { GuidedJournal } from './GuidedJournal';
 import { ThreeGoodThingsForm } from './ThreeGoodThingsForm';
+import { activityLog, localDateKey } from '../services/activityLog';
 
 interface DashboardViewProps {
   reflections: DailyReflection[];
-  onSaveReflection: (reflection: DailyReflection) => void;
+  /** Resolves true once the entry is really stored (false if the journal is locked) */
+  onSaveReflection: (reflection: DailyReflection) => Promise<boolean>;
   guidedJournals?: GuidedJournalEntry[];
-  onSaveGuidedJournal?: (entry: GuidedJournalEntry) => void;
+  onSaveGuidedJournal?: (entry: GuidedJournalEntry) => Promise<boolean>;
   onDeleteGuidedJournal?: (id: string) => void;
   onOpenSecurity: () => void;
   isVaultLocked: boolean;
@@ -41,7 +43,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [showReflectionForm, setShowReflectionForm] = useState(false);
 
   // Form states for quick daily reflection
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateKey();
   const [moodRating, setMoodRating] = useState<MoodRating>(5);
   const [selectedTags, setSelectedTags] = useState<string[]>(['Peaceful', 'Radiant', 'Abundant']);
   const [morningIntention, setMorningIntention] = useState('');
@@ -52,13 +54,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [beautyGlowNote, setBeautyGlowNote] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  // Total summary metrics
-  const totalMinutes = reflections.reduce((acc, r) => acc + (r.mindfulMinutes || 0), 0);
-  const totalAffirmations = reflections.reduce((acc, r) => acc + (r.affirmationsListened || 0), 0);
-  const totalShlokas = reflections.reduce((acc, r) => acc + (r.shlokasChanted || 0), 0);
+  // Totals come from what was really played on this device (see activityLog)
+  const [activity, setActivity] = useState(() => activityLog.totals());
+  useEffect(() => activityLog.subscribe(() => setActivity(activityLog.totals())), []);
+  const totalMinutes = Math.round(activity.seconds / 60);
+  const totalAffirmations = activity.affirmations;
+  const totalShlokas = activity.chants;
   const avgMood = reflections.length > 0
     ? (reflections.reduce((acc, r) => acc + r.moodRating, 0) / reflections.length).toFixed(1)
-    : '5.0';
+    : '–';
 
   // Emotion frequency
   const tagCounts: Record<string, number> = {};
@@ -79,8 +83,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const handleSaveForm = (e: React.FormEvent) => {
+  const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    const today = activityLog.today();
     const gratitudes = [gratitude1, gratitude2, gratitude3].filter(g => g.trim().length > 0);
     
     const combinedIntention = beautyGlowNote.trim()
@@ -97,12 +102,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       morningIntention: combinedIntention,
       gratitudeList: gratitudes.length > 0 ? gratitudes : ['Sacred morning breath and glowing sunlight'],
       eveningReflection: eveningReflection.trim(),
-      affirmationsListened: 6,
-      shlokasChanted: 3,
-      mindfulMinutes: 18
+      // Today's real practice, not invented numbers
+      affirmationsListened: today.affirmations,
+      shlokasChanted: today.chants,
+      mindfulMinutes: Math.round(today.seconds / 60)
     };
 
-    onSaveReflection(newEntry);
+    // Only celebrate once it is really stored (a locked journal refuses the save)
+    if (!(await onSaveReflection(newEntry))) return;
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
@@ -172,7 +179,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>Today's Conscious Reflection ({todayStr})</span>
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                  Secured with local AES-GCM 256-bit client-side privacy encryption
+                  Kept only on this device. Add a passphrase in Privacy settings to lock it.
                 </p>
               </div>
               <div className="flex items-center gap-1.5 text-xs text-stone-700 dark:text-stone-300 bg-stone-100 dark:bg-stone-800 px-3 py-1 rounded-full font-medium border border-stone-200 dark:border-stone-700">
@@ -355,7 +362,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <span className="text-xs text-stone-500">/ 5.0</span>
           </div>
-          <div className="text-[11px] text-stone-500 mt-1">Luminous frequency</div>
+          <div className="text-[11px] text-stone-500 mt-1">
+            {reflections.length > 0 ? 'Average mood of your check-ins' : 'Appears after your first check-in'}
+          </div>
         </div>
 
         {/* Card 2: Mindful Minutes */}
@@ -370,7 +379,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <span className="text-xs text-stone-500">min</span>
           </div>
-          <div className="text-[11px] text-stone-500 mt-1">Soundscape meditation</div>
+          <div className="text-[11px] text-stone-500 mt-1">Time spent listening</div>
         </div>
 
         {/* Card 3: Affirmations Spoken */}
@@ -398,9 +407,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-3xl font-serif font-bold text-stone-900 dark:text-stone-100 font-mono tabular-nums">
               {totalShlokas}
             </span>
-            <span className="text-xs text-stone-500">japas</span>
+            <span className="text-xs text-stone-500">completed</span>
           </div>
-          <div className="text-[11px] text-stone-500 mt-1">Karmic resonance</div>
+          <div className="text-[11px] text-stone-500 mt-1">Shlokas &amp; stotras recited</div>
         </div>
       </section>
 
@@ -441,7 +450,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Daily Gratitude Journal Section (3 Things I'm Thankful For) with Local AES Encryption */}
       <div id="three-good-things-section">
         <ThreeGoodThingsForm
-          onSaveToJournal={onSaveGuidedJournal || (() => {})}
+          onSaveToJournal={onSaveGuidedJournal || (async () => false)}
           onSaveReflection={onSaveReflection}
           onDeleteEntry={onDeleteGuidedJournal}
           isVaultLocked={isVaultLocked}
@@ -454,7 +463,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Deep Guided Journal with Category-Adaptive Inquiries & AES Encryption */}
       <GuidedJournal
         savedJournals={guidedJournals}
-        onSaveJournal={onSaveGuidedJournal || (() => {})}
+        onSaveJournal={onSaveGuidedJournal || (async () => false)}
         onDeleteJournal={onDeleteGuidedJournal}
         isVaultLocked={isVaultLocked}
       />
@@ -474,6 +483,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="space-y-3 pt-2">
+            {sortedTags.length === 0 && (
+              <p className="text-xs text-stone-500 dark:text-stone-400 italic py-4">
+                Your most common feelings will show here once you have a few check-ins.
+              </p>
+            )}
             {sortedTags.map(([tag, count]) => {
               const maxCount = sortedTags[0][1] || 1;
               const barPercent = Math.round((count / maxCount) * 100);
@@ -502,14 +516,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-stone-500" />
               <span className="text-xs text-stone-600 dark:text-stone-400 font-medium">
-                Encrypted with AES-GCM 256
+                Stored only on this device
               </span>
             </div>
             <button
               onClick={onOpenSecurity}
               className="text-xs font-semibold text-stone-700 dark:text-stone-300 hover:underline cursor-pointer"
             >
-              Vault Options
+              Privacy options
             </button>
           </div>
         </section>
@@ -532,6 +546,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="space-y-3.5 pt-2">
+            {reflections.length === 0 && (
+              <div className="p-6 rounded-2xl border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-3">
+                <p className="text-sm text-stone-600 dark:text-stone-400">
+                  {isVaultLocked ? 'Unlock your journal to see your entries.' : 'No check-ins yet. Your first one takes about a minute.'}
+                </p>
+                {!isVaultLocked && (
+                  <button
+                    onClick={() => setShowReflectionForm(true)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl btn-sunrise text-white cursor-pointer"
+                  >
+                    Do today's check-in
+                  </button>
+                )}
+              </div>
+            )}
             {reflections.slice(0, 4).map((r) => (
               <div
                 key={r.id}

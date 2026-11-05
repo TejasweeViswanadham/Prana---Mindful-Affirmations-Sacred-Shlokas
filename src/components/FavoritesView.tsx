@@ -44,13 +44,13 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-400 uppercase tracking-wider">
             <WifiOff className="w-3.5 h-3.5 text-stone-500" />
-            <span>Offline Sanctuary Storage</span>
+            <span>Your Favourites</span>
           </div>
           <h1 className="text-3xl font-serif font-medium text-stone-900 dark:text-stone-50 mt-1">
-            Saved Offline Practice
+            Saved Practice
           </h1>
           <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-            Your sacred selections are cached directly on your device. Listen anywhere without an internet connection.
+            Everything you heart is kept on this device, ready to play in one tap.
           </p>
         </div>
 
@@ -72,7 +72,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
             No Saved Affirmations Yet
           </h3>
           <p className="text-xs text-stone-600 dark:text-stone-400 max-w-sm mx-auto mt-2 leading-relaxed">
-            Tap the heart icon on any daily affirmation or Vedic shloka to save it for offline listening and daily reflection.
+            Tap the heart on any affirmation, shloka or stotram to keep it here.
           </p>
         </div>
       ) : (
@@ -149,7 +149,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   Saved Vedic Shlokas &amp; Chants ({favoriteShlokas.length})
                 </h3>
                 <span className="text-xs text-stone-600 dark:text-stone-400">
-                  Ready for offline Japa
+                  Ready for Japa
                 </span>
               </div>
 
@@ -211,7 +211,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                   Saved Affirmations ({favoriteAffirmations.length})
                 </h3>
                 <span className="text-xs text-stone-600 dark:text-stone-400">
-                  Available anytime offline
+                  One tap to play
                 </span>
               </div>
 

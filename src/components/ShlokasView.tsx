@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Play, 
   Pause, 
@@ -26,6 +26,8 @@ interface ShlokasViewProps {
   onIncrementRepetition: () => void;
   onSetTargetRepetitions: (count: number) => void;
   onResetMala: () => void;
+  /** Tells the app which shloka is on screen, so an idle player bar can follow it */
+  onBrowse?: (item: Shloka) => void;
 }
 
 export const ShlokasView: React.FC<ShlokasViewProps> = ({
@@ -40,11 +42,15 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
   onIncrementRepetition,
   onSetTargetRepetitions,
   onResetMala,
+  onBrowse,
 }) => {
   const [selectedShlokaId, setSelectedShlokaId] = useState<string>(shlokas[0]?.id || '');
   const [scriptLang, setScriptLang] = useState<ScriptLanguage>('english');
 
   const activeShloka = shlokas.find(s => s.id === selectedShlokaId) || shlokas[0];
+  useEffect(() => {
+    if (activeShloka) onBrowse?.(activeShloka);
+  }, [activeShloka?.id]);
   const isSelectedActive = currentTrackId === activeShloka?.id && (isPlaying || isPaused);
   const isSelectedPlaying = isSelectedActive && isPlaying;
 
@@ -152,7 +158,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
 
                   <button
                     onClick={() => onToggleFavorite(activeShloka.id)}
-                    title={activeShloka.isFavorite ? 'Saved offline' : 'Save for offline practice'}
+                    title={activeShloka.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
                     className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
                       activeShloka.isFavorite
                         ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400'
@@ -380,7 +386,7 @@ export const ShlokasView: React.FC<ShlokasViewProps> = ({
                 </div>
                 <div className="mt-4 pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs text-stone-600 dark:text-stone-400">
                   <span className="font-medium">Recite {s.recommendedCount}x</span>
-                  <span>{s.playCount} chants</span>
+                  {s.playCount > 0 && <span>Chanted {s.playCount}×</span>}
                 </div>
               </button>
             );

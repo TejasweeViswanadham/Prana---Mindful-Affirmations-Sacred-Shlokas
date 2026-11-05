@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Navigation } from './components/Navigation';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AffirmationsView } from './components/AffirmationsView';
 import { ShlokasView } from './components/ShlokasView';
 import { DashboardView } from './components/DashboardView';
@@ -49,7 +50,14 @@ function writeStored(key: string, value: string) {
     /* storage unavailable (private mode) */
   }
 }
-import { cryptoStorage } from './services/cryptoStorage';
+import { cryptoStorage, ImportSummary } from './services/cryptoStorage';
+import { activityLog } from './services/activityLog';
+
+/** Play counts come from what this person actually played (0 on a fresh install). */
+function withRealPlayCounts<T extends { id: string; playCount: number }>(items: T[]): T[] {
+  const counts = activityLog.playCounts();
+  return items.map(item => ({ ...item, playCount: counts[item.id] || 0 }));
+}
 
 /** Soft coloured light that drifts behind the page, tinted by the chosen focus energy. */
 const CATEGORY_CANVAS_THEMES: Record<Category, { orb1: string; orb2: string; orb3: string }> = {
@@ -90,9 +98,9 @@ export default function App() {
   }, [darkMode]);
 
   // Data Collections
-  const [affirmations, setAffirmations] = useState<Affirmation[]>(INITIAL_AFFIRMATIONS);
-  const [shlokas, setShlokas] = useState<Shloka[]>(SACRED_SHLOKAS);
-  const [stotras, setStotras] = useState<Stotram[]>(GRAND_STOTRAS);
+  const [affirmations, setAffirmations] = useState<Affirmation[]>(() => withRealPlayCounts(INITIAL_AFFIRMATIONS));
+  const [shlokas, setShlokas] = useState<Shloka[]>(() => withRealPlayCounts(SACRED_SHLOKAS));
+  const [stotras, setStotras] = useState<Stotram[]>(() => withRealPlayCounts(GRAND_STOTRAS));
   const [reflections, setReflections] = useState<DailyReflection[]>([]);
   const [guidedJournals, setGuidedJournals] = useState<GuidedJournalEntry[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
@@ -157,6 +165,22 @@ export default function App() {
   const isMainActive = playback.owner === 'main' && playback.status !== 'idle';
   const isPlaying = isMainActive && playback.status === 'playing';
   const isPaused = isMainActive && playback.status === 'paused';
+
+  // Count real listening time (only while a recitation is actually playing)
+  useEffect(() => {
+    if (!isPlaying) return;
+    let last = Date.now();
+    const flush = () => {
+      const now = Date.now();
+      activityLog.addListening((now - last) / 1000);
+      last = now;
+    };
+    const id = window.setInterval(flush, 15_000);
+    return () => {
+      window.clearInterval(id);
+      flush();
+    };
+  }, [isPlaying]);
   const activeVerseIndex = isMainActive ? playback.meta?.verseIndex ?? null : null;
 
   // Push settings into the engine; they apply live to the next spoken line
@@ -248,7 +272,7 @@ export default function App() {
 
       const custom = cryptoStorage.loadCustomAffirmations();
       if (custom.length > 0) {
-        setAffirmations(prev => [...custom, ...prev]);
+        setAffirmations(prev => [...withRealPlayCounts(custom), ...prev]);
       }
 
       const loadedReflections = await cryptoStorage.loadReflections();
@@ -292,6 +316,7 @@ export default function App() {
   }, [playback.owner, playback.meta?.trackId, currentTrack?.id, affirmations]);
 
   const handleTrackComplete = useCallback((type: 'affirmation' | 'shloka' | 'stotram', id: string) => {
+    activityLog.recordCompletion(type === 'affirmation' ? 'affirmation' : 'chant', id);
     if (type === 'affirmation') {
       setAffirmations(prev => prev.map(a => (a.id === id ? { ...a, playCount: a.playCount + 1 } : a)));
     } else if (type === 'shloka') {
@@ -329,6 +354,34 @@ export default function App() {
       onTrackComplete: id => handleTrackComplete(type, id),
     });
   }, [chantScript, currentTrack?.id, handleTrackComplete, effectiveEngine]);
+
+  /**
+   * While nothing is playing, the player bar follows what is on screen, so its
+   * Play button starts the shloka or stotram you are looking at. It never
+   * interrupts something that is already playing or paused.
+   */
+  const handleBrowse = useCallback((track: Affirmation | Shloka | Stotram, type: 'affirmation' | 'shloka' | 'stotram') => {
+    if (isMainActive || track.id === currentTrack?.id) return;
+    if (type !== 'affirmation') {
+      const target = type === 'shloka'
+        ? (track as Shloka).recommendedCount
+        : (track as Stotram).recommendedCount || (track as Stotram).recommendedRepetition || 3;
+      setTargetRepetitions(target);
+      setCurrentRepetition(1);
+    }
+    setCurrentTrack(track);
+    setTrackType(type);
+  }, [isMainActive, currentTrack?.id]);
+  const handleBrowseShloka = useCallback((s: Shloka) => handleBrowse(s, 'shloka'), [handleBrowse]);
+  const handleBrowseStotram = useCallback((s: Stotram) => handleBrowse(s, 'stotram'), [handleBrowse]);
+
+  // Back on the affirmations page with nothing playing: the bar offers an affirmation again
+  useEffect(() => {
+    if (activeTab === 'affirmations' && !isMainActive && trackType !== 'affirmation' && affirmations[0]) {
+      setCurrentTrack(affirmations[0]);
+      setTrackType('affirmation');
+    }
+  }, [activeTab, isMainActive, trackType, affirmations]);
 
   /** Tapping the item that is already playing pauses / resumes it instead of restarting. */
   const isActiveTrack = useCallback(
@@ -440,13 +493,17 @@ export default function App() {
 
   const handleSaveReflection = useCallback(async (entry: DailyReflection) => {
     const updated = [entry, ...reflections];
-    if (await guardedWrite(() => cryptoStorage.saveReflections(updated))) setReflections(updated);
+    const saved = await guardedWrite(() => cryptoStorage.saveReflections(updated));
+    if (saved) setReflections(updated);
+    return saved;
   }, [reflections, guardedWrite]);
 
   // Guided Journal saving & deletion with AES-GCM encryption
   const handleSaveGuidedJournal = useCallback(async (entry: GuidedJournalEntry) => {
     const updated = [entry, ...guidedJournals.filter(j => j.id !== entry.id)];
-    if (await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated))) setGuidedJournals(updated);
+    const saved = await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated));
+    if (saved) setGuidedJournals(updated);
+    return saved;
   }, [guidedJournals, guardedWrite]);
 
   const handleDeleteGuidedJournal = useCallback(async (id: string) => {
@@ -483,6 +540,20 @@ export default function App() {
     setHasPassphrase(true);
     setIsVaultLocked(false);
     await reloadVault();
+  }, [reloadVault]);
+
+  /** Merge a downloaded backup back in; nothing already here is removed. */
+  const handleImportBackup = useCallback(async (fileText: string, passphrase?: string): Promise<ImportSummary> => {
+    const summary = await cryptoStorage.importBackup(fileText, passphrase);
+    await reloadVault();
+    setFavoriteIds(cryptoStorage.loadFavorites());
+    const custom = cryptoStorage.loadCustomAffirmations();
+    setAffirmations(prev => {
+      const have = new Set(prev.map(a => a.id));
+      const added = withRealPlayCounts(custom.filter(a => !have.has(a.id)));
+      return added.length ? [...added, ...prev] : prev;
+    });
+    return summary;
   }, [reloadVault]);
 
   const handleRemovePassphrase = useCallback(async () => {
@@ -574,6 +645,8 @@ export default function App() {
 
         {/* Main Sanctuary Viewport (1440px baseline with generous breathing room) */}
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+        {/* A failure inside one section never takes down the player or the other tabs */}
+        <ErrorBoundary section resetKey={activeTab}>
         {activeTab === 'affirmations' && (
           <AffirmationsView
             affirmations={affirmations}
@@ -596,6 +669,7 @@ export default function App() {
             isPlaying={isPlaying}
             isPaused={isPaused}
             onPlayShloka={handlePlayShloka}
+            onBrowse={handleBrowseShloka}
             onToggleFavorite={handleToggleFavorite}
             currentRepetition={currentRepetition}
             targetRepetitions={targetRepetitions}
@@ -613,6 +687,7 @@ export default function App() {
             isPaused={isPaused}
             activeVerseIndex={activeVerseIndex}
             onPlayStotram={handlePlayStotram}
+            onBrowse={handleBrowseStotram}
             onToggleFavorite={handleToggleFavorite}
             currentRepetition={currentRepetition}
             targetRepetitions={targetRepetitions}
@@ -655,6 +730,7 @@ export default function App() {
             onPlayAllFavorites={handlePlayAllFavorites}
           />
         )}
+        </ErrorBoundary>
       </main>
 
       {/* Persistent Audio Player Bar */}
@@ -716,6 +792,7 @@ export default function App() {
         onSetPassphrase={handleSetPassphrase}
         onRemovePassphrase={handleRemovePassphrase}
         onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
         onCreateCloudSnapshot={handleCreateCloudSnapshot}
         cloudSnapshots={cloudSnapshots}
         onRestoreSnapshot={handleRestoreSnapshot}

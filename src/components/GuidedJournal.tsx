@@ -20,11 +20,13 @@ import {
 import { Category, GuidedJournalEntry, MoodRating } from '../types';
 import { EMOTION_TAGS } from '../data/library';
 import { soundEngine } from '../services/soundEngine';
+import { localDateKey } from '../services/activityLog';
 
 interface GuidedJournalProps {
   initialCategory?: Category;
   savedJournals: GuidedJournalEntry[];
-  onSaveJournal: (entry: GuidedJournalEntry) => void;
+  /** Resolves true once stored (false if the journal is locked) */
+  onSaveJournal: (entry: GuidedJournalEntry) => Promise<boolean>;
   onDeleteJournal?: (id: string) => void;
   isVaultLocked: boolean;
 }
@@ -143,7 +145,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!journalContent.trim()) return;
 
@@ -151,7 +153,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
     const newEntry: GuidedJournalEntry = {
       id: 'journal_' + Date.now(),
       timestamp: Date.now(),
-      date: new Date().toISOString().slice(0, 10),
+      date: localDateKey(),
       category: activeCategory,
       promptQuestion: currentPrompt,
       responseContent: journalContent.trim(),
@@ -161,7 +163,8 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
       wordCount: words,
     };
 
-    onSaveJournal(newEntry);
+    // Keep the text if the save was refused (journal locked) so nothing is lost
+    if (!(await onSaveJournal(newEntry))) return;
     setSaveSuccess(true);
     setTimeout(() => {
       setSaveSuccess(false);
@@ -364,7 +367,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
           <div className="pt-3 border-t border-stone-200/80 dark:border-stone-800/80 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-400 bg-stone-100 dark:bg-stone-800/60 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700">
               <ShieldCheck className="w-4 h-4 text-stone-500 shrink-0" />
-              <span>Zero-knowledge client-side encryption. Stored locally with AES-256.</span>
+              <span>Encrypted and kept only on this device.</span>
             </div>
 
             <button

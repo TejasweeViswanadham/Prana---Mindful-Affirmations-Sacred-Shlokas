@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Lock,
@@ -10,8 +10,11 @@ import {
   Check,
   AlertCircle,
   EyeOff,
+  Upload,
 } from 'lucide-react';
 import { CloudBackupSnapshot } from '../types';
+import { BackupImportError, ImportSummary } from '../services/cryptoStorage';
+import { useDialog } from '../hooks/useDialog';
 
 interface SecuritySyncModalProps {
   isOpen: boolean;
@@ -23,6 +26,7 @@ interface SecuritySyncModalProps {
   onSetPassphrase: (passphrase: string) => Promise<void>;
   onRemovePassphrase: () => Promise<void>;
   onExportBackup: () => void;
+  onImportBackup: (fileText: string, passphrase?: string) => Promise<ImportSummary>;
   onCreateCloudSnapshot: () => Promise<void>;
   cloudSnapshots: CloudBackupSnapshot[];
   onRestoreSnapshot: (snapshot: CloudBackupSnapshot) => void;
@@ -47,10 +51,14 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
   onSetPassphrase,
   onRemovePassphrase,
   onExportBackup,
+  onImportBackup,
   onCreateCloudSnapshot,
   cloudSnapshots,
   onRestoreSnapshot,
 }) => {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [importText, setImportText] = useState<string | null>(null);
+  const [importPass, setImportPass] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -58,6 +66,9 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(dialogRef, isOpen, () => close());
 
   if (!isOpen) return null;
 
@@ -74,6 +85,8 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
     setConfirmPass('');
     setShowChange(false);
     setErrorMsg('');
+    setImportText(null);
+    setImportPass('');
     onClose();
   };
 
@@ -128,6 +141,50 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
     }
   };
 
+  const runImport = async (text: string, pass?: string) => {
+    setIsProcessing(true);
+    try {
+      const s = await onImportBackup(text, pass);
+      setImportText(null);
+      setImportPass('');
+      const parts = [
+        s.reflections && `${s.reflections} reflection${s.reflections === 1 ? '' : 's'}`,
+        s.journals && `${s.journals} journal entr${s.journals === 1 ? 'y' : 'ies'}`,
+        s.favorites && `${s.favorites} favourite${s.favorites === 1 ? '' : 's'}`,
+        s.affirmations && `${s.affirmations} affirmation${s.affirmations === 1 ? '' : 's'}`,
+      ].filter(Boolean);
+      flash(parts.length ? `Restored ${parts.join(', ')}.` : 'Everything in that backup is already here.');
+    } catch (err) {
+      const problem = err instanceof BackupImportError ? err.problem : null;
+      if (problem === 'needs-passphrase' || problem === 'wrong-passphrase') {
+        setImportText(text); // keep the file and ask for its passphrase
+        setErrorMsg(
+          problem === 'needs-passphrase'
+            ? 'This backup is protected. Enter the passphrase you had when you downloaded it.'
+            : 'That passphrase did not open the backup.'
+        );
+      } else if (problem === 'not-a-backup') {
+        setImportText(null);
+        setErrorMsg('That file is not a Prana backup.');
+      } else {
+        setErrorMsg(isVaultLocked ? 'Unlock your journal first, then restore.' : 'Could not restore that backup. Nothing was changed.');
+      }
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow picking the same file again
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg('That file is too large to be a Prana backup.');
+      return;
+    }
+    await runImport(await file.text());
+  };
+
   const handleCreateBackup = async () => {
     setIsProcessing(true);
     await onCreateCloudSnapshot();
@@ -169,6 +226,7 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Privacy and backups"
@@ -325,17 +383,53 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
 
         {/* Section 3: Export */}
         <section className="space-y-3 pt-2 border-t border-stone-200 dark:border-stone-800">
-          <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">Download a backup</div>
+          <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 uppercase tracking-wider">Backup file</div>
           <p className="text-xs text-stone-600 dark:text-stone-400">
             Reflections and journal stay encrypted inside the file. Favourites and your own affirmations are included as plain text.
           </p>
-          <button
-            onClick={onExportBackup}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-stone-800 dark:text-stone-200 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 border border-stone-300 dark:border-stone-700 rounded-lg transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download backup (.json)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onExportBackup}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-stone-800 dark:text-stone-200 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 border border-stone-300 dark:border-stone-700 rounded-lg transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download backup (.json)</span>
+            </button>
+            <button
+              onClick={() => fileInput.current?.click()}
+              disabled={isProcessing || isVaultLocked}
+              title={isVaultLocked ? 'Unlock your journal first' : undefined}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-stone-800 dark:text-stone-200 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 border border-stone-300 dark:border-stone-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Restore from file</span>
+            </button>
+            <input ref={fileInput} type="file" accept=".json,application/json" onChange={onPickFile} className="hidden" />
+          </div>
+          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+            Restoring adds what is in the file; nothing on this device is deleted.
+          </p>
+          {importText && (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (importPass) runImport(importText, importPass);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                value={importPass}
+                onChange={e => setImportPass(e.target.value)}
+                placeholder="Passphrase used for this backup"
+                className={inputClass}
+              />
+              <button type="submit" disabled={isProcessing || !importPass} className={primaryBtn}>
+                Restore
+              </button>
+            </form>
+          )}
         </section>
       </div>
     </div>

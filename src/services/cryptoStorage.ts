@@ -25,6 +25,29 @@ const DEVICE_KEY = 'prana-sanctuary-default-key';
 const LEGACY_ITERATIONS = 100_000;
 const PBKDF2_ITERATIONS = 600_000;
 
+export type ImportProblem = 'not-a-backup' | 'needs-passphrase' | 'wrong-passphrase';
+
+export class BackupImportError extends Error {
+  constructor(public problem: ImportProblem) {
+    super(problem);
+  }
+}
+
+export interface ImportSummary {
+  reflections: number;
+  journals: number;
+  favorites: number;
+  affirmations: number;
+}
+
+/** Add items whose id is not there yet; existing entries are never replaced. */
+function mergeById<T extends { id: string }>(current: T[], incoming: unknown): { list: T[]; added: number } {
+  if (!Array.isArray(incoming)) return { list: current, added: 0 };
+  const have = new Set(current.map(x => x.id));
+  const fresh = (incoming as T[]).filter(x => x && typeof x.id === 'string' && !have.has(x.id));
+  return { list: [...fresh, ...current], added: fresh.length };
+}
+
 export class VaultLockedError extends Error {
   constructor() {
     super('The journal is locked. Unlock it with your passphrase first.');
@@ -262,7 +285,7 @@ export class CryptoStorageService {
 
   // Load reflections
   public async loadReflections(): Promise<DailyReflection[]> {
-    return this.loadVault(STORAGE_KEYS.VAULT, () => this.getInitialSampleReflections());
+    return this.loadVault<DailyReflection>(STORAGE_KEYS.VAULT);
   }
 
   // Save Guided Journal Entries encrypted
@@ -274,13 +297,16 @@ export class CryptoStorageService {
 
   // Load Guided Journal Entries
   public async loadGuidedJournals(): Promise<GuidedJournalEntry[]> {
-    return this.loadVault(STORAGE_KEYS.GUIDED_JOURNAL_VAULT, () => this.getInitialSampleJournals());
+    return this.loadVault<GuidedJournalEntry>(STORAGE_KEYS.GUIDED_JOURNAL_VAULT);
   }
 
-  /** Locked or unreadable vaults load as empty AND are marked read-only, so they are never overwritten. */
-  private async loadVault<T>(key: string, sample: () => T[]): Promise<T[]> {
+  /**
+   * A new user starts with an empty journal (no invented sample entries).
+   * Locked or unreadable vaults load as empty AND are marked read-only, so they are never overwritten.
+   */
+  private async loadVault<T>(key: string): Promise<T[]> {
     const stored = readStorage(key);
-    if (!stored) return sample();
+    if (!stored) return [];
     if (this.isLocked()) return [];
     try {
       const data = await this.decryptPayload<T[]>(JSON.parse(stored));
@@ -290,55 +316,6 @@ export class CryptoStorageService {
       this.unreadable.add(key);
       return [];
     }
-  }
-
-  // Sample initial guided journal reflections
-  public getInitialSampleJournals(): GuidedJournalEntry[] {
-    const now = Date.now();
-    const oneDay = 86400000;
-    return [
-      {
-        id: 'journal_sample_1',
-        timestamp: now - oneDay,
-        date: new Date(now - oneDay).toISOString().slice(0, 10),
-        category: 'beauty',
-        promptQuestion: 'Where in your body or countenance do you feel the most luminous grace today?',
-        responseContent: 'I noticed an effortless glow around my eyes after the morning meditation. Instead of scrutinizing imperfections in the mirror, I smiled at my reflection with genuine warmth. My posture felt regal and relaxed, and that feeling of self-reverence stayed with me throughout the afternoon meetings.',
-        moodRating: 5,
-        tags: ['Radiant', 'Luminous', 'Peaceful'],
-        isEncrypted: true,
-        wordCount: 52
-      },
-      {
-        id: 'journal_sample_2',
-        timestamp: now - 3 * oneDay,
-        date: new Date(now - 3 * oneDay).toISOString().slice(0, 10),
-        category: 'abundance',
-        promptQuestion: 'What subtle scarcity fear surfaced today, and what truth of abundance replaces it?',
-        responseContent: 'I caught myself worrying about the timeline of my career project. I paused, chanted the Karadarshanam shloka, and remembered that abundance is not a race—it is an alignment. When I operate from trust rather than panic, synchronicities effortlessly open up.',
-        moodRating: 4,
-        tags: ['Abundant', 'Grounded', 'Receptive'],
-        isEncrypted: true,
-        wordCount: 46
-      },
-      {
-        id: 'journal_sample_3gt',
-        timestamp: now - 2 * oneDay,
-        date: new Date(now - 2 * oneDay).toISOString().slice(0, 10),
-        category: 'gratitude',
-        promptQuestion: '3 Good Things: Three Daily Blessings & Why They Happened',
-        responseContent: '🌟 1. Morning sunlight and warm jasmine tea\n   └ Why it was good: Gave me 15 unhurried minutes of sacred stillness.\n\n🌟 2. Seamless progress on my creative endeavor\n   └ Why it was good: Reaffirmed my trust in creative flow without tension.\n\n🌟 3. A compliment about my peaceful, radiant countenance\n   └ Why it was good: Reminded me that inner serenity reflects as visible beauty.',
-        moodRating: 5,
-        tags: ['3 Good Things', 'Daily Gratitude', 'Grateful', 'Radiant Glow'],
-        isEncrypted: true,
-        wordCount: 58,
-        threeGoodThings: [
-          { thing: 'Morning sunlight and warm jasmine tea', why: 'Gave me 15 unhurried minutes of sacred stillness.' },
-          { thing: 'Seamless progress on my creative endeavor', why: 'Reaffirmed my trust in creative flow without tension.' },
-          { thing: 'A compliment about my peaceful, radiant countenance', why: 'Reminded me that inner serenity reflects as visible beauty.' }
-        ]
-      }
-    ];
   }
 
   // Custom Affirmations
@@ -393,6 +370,78 @@ export class CryptoStorageService {
     return Array.isArray(list) ? (list as CloudBackupSnapshot[]).filter(s => s && s.encryptedVault) : [];
   }
 
+  /**
+   * Restore a file made by "Download backup". Entries are merged in: nothing on
+   * this device is deleted or overwritten. A backup made while a passphrase was
+   * set needs that passphrase (the one in use when it was downloaded).
+   */
+  public async importBackup(fileText: string, backupPassphrase?: string): Promise<ImportSummary> {
+    if (this.isLocked()) throw new VaultLockedError();
+    const data = parseJson<Record<string, unknown> | null>(fileText, null);
+    if (!data || data.app !== 'Prana Sanctuary') throw new BackupImportError('not-a-backup');
+
+    const isVault = (v: unknown): v is EncryptedVault =>
+      !!v && typeof v === 'object' && typeof (v as EncryptedVault).ciphertext === 'string';
+    const vaults = [data.vault, data.guidedJournalVault].filter(isVault);
+    let key = DEVICE_KEY;
+    if (vaults.length > 0) {
+      // Try the built-in key first, then the passphrase the user typed
+      const candidates = [DEVICE_KEY, backupPassphrase, this.currentPassphrase].filter((k): k is string => !!k);
+      const found = await (async () => {
+        for (const k of candidates) {
+          try {
+            await this.decryptPayload(vaults[0], k);
+            return k;
+          } catch {
+            /* try the next one */
+          }
+        }
+        return null;
+      })();
+      if (!found) throw new BackupImportError(backupPassphrase ? 'wrong-passphrase' : 'needs-passphrase');
+      key = found;
+    }
+
+    const summary: ImportSummary = { reflections: 0, journals: 0, favorites: 0, affirmations: 0 };
+
+    if (isVault(data.vault)) {
+      const incoming = await this.decryptPayload<unknown>(data.vault, key);
+      const merged = mergeById(await this.loadReflections(), incoming);
+      if (merged.added) {
+        merged.list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        await this.saveReflections(merged.list);
+      }
+      summary.reflections = merged.added;
+    }
+    if (isVault(data.guidedJournalVault)) {
+      const incoming = await this.decryptPayload<unknown>(data.guidedJournalVault, key);
+      const merged = mergeById(await this.loadGuidedJournals(), incoming);
+      if (merged.added) {
+        merged.list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        await this.saveGuidedJournals(merged.list);
+      }
+      summary.journals = merged.added;
+    }
+
+    if (Array.isArray(data.favorites)) {
+      const current = this.loadFavorites();
+      const fresh = (data.favorites as unknown[]).filter((x): x is string => typeof x === 'string' && !current.includes(x));
+      if (fresh.length) this.saveFavorites([...current, ...fresh]);
+      summary.favorites = fresh.length;
+    }
+
+    if (Array.isArray(data.customAffirmations)) {
+      const valid = (data.customAffirmations as Affirmation[]).filter(
+        a => a && typeof a.id === 'string' && typeof a.text === 'string' && a.text.length <= 1000
+      );
+      const merged = mergeById(this.loadCustomAffirmations(), valid.map(a => ({ ...a, isCustom: true })));
+      if (merged.added) this.saveCustomAffirmations(merged.list);
+      summary.affirmations = merged.added;
+    }
+
+    return summary;
+  }
+
   // Export encrypted backup vault file
   public async exportBackupFile(): Promise<void> {
     const favorites = this.loadFavorites();
@@ -416,50 +465,6 @@ export class CryptoStorageService {
     a.download = `prana-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  // Sample data for emotional trajectory demo on initial start (30 days of reflections)
-  public getInitialSampleReflections(): DailyReflection[] {
-    const now = Date.now();
-    const oneDay = 86400000;
-    
-    const sampleThemes = [
-      { mood: 5 as const, emotion: 'Radiant & Glowing', tags: ['Luminous', 'Radiant', 'Peaceful'], intention: 'My skin glows with divine vitality, and my spirit shines with peaceful beauty.', grat: ['Golden morning sunbeams', 'Fresh rosewater and pure water', 'Serene unhurried breath'] },
-      { mood: 4 as const, emotion: 'Abundant Grace', tags: ['Abundant', 'Grateful', 'Receptive'], intention: 'Abundance flows to me naturally; wealth and opportunities arrive in divine timing.', grat: ['Unexpected financial blessing', 'Loving family conversation', 'Warm jasmine tea'] },
-      { mood: 5 as const, emotion: 'Blissful Presence', tags: ['Blissful', 'Joyous', 'Inspired'], intention: 'My body is an altar of beauty, youthfulness, and celestial calm.', grat: ['Restorative 8-hour sleep', 'Deep morning meditation', 'Walk in the fragrant garden'] },
-      { mood: 4 as const, emotion: 'Tranquil & Grounded', tags: ['Peaceful', 'Grounded', 'Calm'], intention: 'I rest deeply in the stillness of my sacred center.', grat: ['Quiet morning silence', 'Singing bowl resonance', 'Comforting homemade soup'] },
-      { mood: 4 as const, emotion: 'Magnetic Aura', tags: ['Empowered', 'Radiant', 'Graceful'], intention: 'I carry an effortless magnetic charm and treat everyone with kindness.', grat: ['Laughter with a dear friend', 'Feeling confident and poised', 'Gentle evening rain'] },
-      { mood: 3 as const, emotion: 'Reflective & Soft', tags: ['Gentle', 'Seeking Clarity'], intention: 'Surrendering self-judgment and bathing my soul in gentle forgiveness.', grat: ['A cozy warm blanket', 'A book of sacred Upanishads', 'Time to rest and recharge'] },
-      { mood: 4 as const, emotion: 'Heart Coherence', tags: ['Grateful', 'Content', 'Serene'], intention: 'Today my heart is wide open to receive miracles and express pure love.', grat: ['Kind smile from a stranger', 'Clear luminous sky', 'Physical vitality'] },
-      { mood: 5 as const, emotion: 'Luminous Glow', tags: ['Radiant', 'Luminous', 'Blissful'], intention: 'My cells rejuvenate in joy; my eyes shine with boundless wonder.', grat: ['The glow of dawn light', 'Hydrating fruit and fresh water', 'Peaceful heart rate'] }
-    ];
-
-    const results: DailyReflection[] = [];
-    for (let i = 0; i < 30; i++) {
-      const theme = sampleThemes[i % sampleThemes.length];
-      const dayTimestamp = now - i * oneDay;
-      const dateStr = new Date(dayTimestamp).toISOString().slice(0, 10);
-      
-      // Add natural gentle variation
-      const moodVariation = ((i * 3 + 2) % 5 === 0) ? (theme.mood === 5 ? 4 : 5) : theme.mood;
-
-      results.push({
-        id: `ref_day_${30 - i}`,
-        date: dateStr,
-        timestamp: dayTimestamp,
-        moodRating: moodVariation,
-        primaryEmotion: theme.emotion,
-        emotionTags: theme.tags,
-        morningIntention: theme.intention,
-        gratitudeList: theme.grat,
-        eveningReflection: `Completed ${10 + (i % 6)} minutes of soundscape reflection. Peace settled deeply into the night.`,
-        affirmationsListened: 8 + (i % 8),
-        shlokasChanted: 2 + (i % 3),
-        mindfulMinutes: 15 + (i % 15)
-      });
-    }
-
-    return results;
   }
 }
 

@@ -314,10 +314,10 @@ export const AffirmationsView: React.FC<AffirmationsViewProps> = ({
                     {item.focusArea}
                   </span>
                   <div className="flex items-center gap-1.5 text-stone-500 dark:text-stone-400">
-                    <span>{item.playCount} listens</span>
+                    {item.playCount > 0 && <span>Played {item.playCount}×</span>}
                     {item.isCustom && (
                       <>
-                        <span aria-hidden="true">·</span>
+                        {item.playCount > 0 && <span aria-hidden="true">·</span>}
                         <span className="text-stone-800 dark:text-stone-200 font-bold">Personal</span>
                       </>
                     )}
@@ -378,7 +378,7 @@ export const AffirmationsView: React.FC<AffirmationsViewProps> = ({
 
                   <button
                     onClick={() => onToggleFavorite(item.id)}
-                    title={item.isFavorite ? 'Saved offline' : 'Save for offline listening'}
+                    title={item.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
                     className={`p-2 rounded-lg transition-colors ${
                       item.isFavorite
                         ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30'

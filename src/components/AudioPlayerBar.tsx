@@ -253,7 +253,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   <div className="grid grid-cols-2 gap-1.5">
                     <button onClick={() => setVoiceEngine('device')} className={pill(!usingGemini)}>
                       <div className="text-[11px] font-semibold flex items-center gap-1"><Smartphone className="w-3 h-3" /> Device voice</div>
-                      <div className="text-[10px] text-stone-500">Free, works offline</div>
+                      <div className="text-[10px] text-stone-500">Free, built into your device</div>
                     </button>
                     <button
                       onClick={() => setVoiceEngine('gemini')}
@@ -268,7 +268,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   </div>
                   {usingGemini && (
                     <p className="text-[10px] leading-relaxed text-stone-500 dark:text-stone-400">
-                      Each verse is generated once, then saved on this device and replayed for free, even offline.
+                      Each verse is generated once, then saved on this device and replayed for free.
                     </p>
                   )}
                 </div>
