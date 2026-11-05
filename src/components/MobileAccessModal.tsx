@@ -1,18 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDialog } from '../hooks/useDialog';
 import QRCode from 'qrcode';
-import { 
-  X, 
-  Smartphone, 
-  Share2, 
-  Copy, 
-  Check, 
-  Globe, 
-  Wifi, 
-  ShieldCheck, 
-  QrCode,
-  Download
-} from 'lucide-react';
+import { X, Smartphone, Copy, Check, Globe, WifiOff, ShieldCheck, QrCode, Download, CheckCircle2 } from 'lucide-react';
+import { promptInstall, usePwa } from '../pwa/pwa';
 
 interface MobileAccessModalProps {
   isOpen: boolean;
@@ -25,6 +15,7 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
+  const pwa = usePwa();
 
   // The address this app is being served from (no hard-coded server)
   const publicAppUrl = typeof window !== 'undefined' ? window.location.origin : '';
@@ -56,7 +47,7 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Open on your phone" className="bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-800 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Install Prana" className="bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-800 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -65,10 +56,10 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-serif font-bold text-stone-900 dark:text-stone-100">
-                Open &amp; Install on Mobile Phones
+                Install Prana
               </h3>
               <p className="text-xs text-stone-600 dark:text-stone-400">
-                Works worldwide on any iPhone, Android, or tablet
+                On this device, or on your phone with the QR code
               </p>
             </div>
           </div>
@@ -82,18 +73,45 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
           </button>
         </div>
 
+        {/* Install on this device */}
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-50 to-rose-50 dark:from-stone-800/60 dark:to-stone-800/40 border border-orange-200/70 dark:border-stone-700 space-y-2">
+          {pwa.installed ? (
+            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="w-5 h-5" /> Installed on this device
+            </div>
+          ) : pwa.canInstall ? (
+            <button
+              onClick={() => promptInstall()}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white btn-sunrise rounded-xl shadow-xs cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Install Prana on this device
+            </button>
+          ) : (
+            <div className="text-xs text-stone-700 dark:text-stone-300">
+              {pwa.isIos
+                ? 'On iPhone or iPad: tap Share, then "Add to Home Screen" (steps below).'
+                : 'Use your browser menu → "Install app" or "Add to Home screen" (steps below).'}
+            </div>
+          )}
+          <p className="text-[11px] text-stone-600 dark:text-stone-400">
+            {pwa.offlineReady
+              ? 'Saved on this device: once installed, Prana opens and works without internet.'
+              : 'After the first visit, Prana is saved on the device and opens without internet.'}
+          </p>
+        </div>
+
         {/* Global Access Badges */}
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
             <Globe className="w-4 h-4 mx-auto mb-1 text-stone-600 dark:text-stone-400" />
-            <div className="text-[11px] font-bold">Public Cloud</div>
-            <div className="text-[9px] text-stone-600 dark:text-stone-400">Any IP or Wi-Fi</div>
+            <div className="text-[11px] font-bold">Any Device</div>
+            <div className="text-[9px] text-stone-600 dark:text-stone-400">Phone, tablet, computer</div>
           </div>
 
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
-            <Wifi className="w-4 h-4 mx-auto mb-1 text-stone-600 dark:text-stone-400" />
-            <div className="text-[11px] font-bold">Home Screen</div>
-            <div className="text-[9px] text-stone-600 dark:text-stone-400">Opens like an app</div>
+            <WifiOff className="w-4 h-4 mx-auto mb-1 text-stone-600 dark:text-stone-400" />
+            <div className="text-[11px] font-bold">Works Offline</div>
+            <div className="text-[9px] text-stone-600 dark:text-stone-400">Once installed</div>
           </div>
 
           <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">

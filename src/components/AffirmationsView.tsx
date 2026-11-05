@@ -244,12 +244,16 @@ export const AffirmationsView: React.FC<AffirmationsViewProps> = ({
           </div>
 
           {/* Right Image Zone: Dynamically switches image based on category selection */}
-          <div className="lg:col-span-5 relative min-h-[260px] lg:min-h-full overflow-hidden">
+          <div className="lg:col-span-5 relative min-h-[260px] lg:min-h-full overflow-hidden bg-gradient-to-br from-amber-100 via-rose-100 to-violet-100 dark:from-stone-800 dark:via-stone-850 dark:to-stone-900 rounded-b-3xl lg:rounded-b-none lg:rounded-r-3xl">
             <img
               key={bannerInfo.image}
               src={bannerInfo.image}
               alt={bannerInfo.imageAlt}
               referrerPolicy="no-referrer"
+              // Offline and this photo was never shown before: keep the soft gradient instead of a broken image
+              onError={e => {
+                e.currentTarget.style.visibility = 'hidden';
+              }}
               className="absolute inset-0 w-full h-full object-cover rounded-b-3xl lg:rounded-b-none lg:rounded-r-3xl transition-opacity duration-700 animate-fadeIn"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-stone-900/40 via-transparent to-transparent lg:hidden" />

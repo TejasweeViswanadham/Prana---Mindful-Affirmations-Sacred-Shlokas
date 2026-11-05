@@ -1,5 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {createHash} from 'node:crypto';
+import {readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 import {ttsMiddleware} from './server/tts.ts';
@@ -21,16 +23,55 @@ function geminiTtsApi(): Plugin {
   };
 }
 
+/**
+ * Writes dist/sw.js (the offline service worker) from pwa/sw.template.js, filling
+ * in every file the installed app needs to open without internet. Large photos
+ * are left out on purpose: they are saved the first time they are shown.
+ */
+function pranaServiceWorker(): Plugin {
+  const root = import.meta.dirname;
+  const publicFiles = (dir: string, base = ''): string[] =>
+    readdirSync(dir).flatMap(name => {
+      const full = path.join(dir, name);
+      const rel = base ? `${base}/${name}` : name;
+      return statSync(full).isDirectory() ? publicFiles(full, rel) : [rel];
+    });
+  return {
+    name: 'prana-service-worker',
+    apply: 'build',
+    enforce: 'post', // run after Vite has added index.html to the bundle
+    generateBundle(_options, bundle) {
+      const built = Object.keys(bundle).filter(f => /\.(js|css|woff2|html)$/.test(f) && f !== 'sw.js');
+      const statics = publicFiles(path.join(root, 'public')).filter(f => !f.startsWith('images/'));
+      // The page itself is always needed to open offline
+      const urls = [...new Set(['index.html', ...built, ...statics])].sort().map(f => (f === 'index.html' ? '/index.html' : `/${f}`));
+      const template = readFileSync(path.join(root, 'pwa', 'sw.template.js'), 'utf8');
+      const version = createHash('sha256').update(urls.join('|')).update(template).digest('hex').slice(0, 12);
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: template.replace('__VERSION__', version).replace('__PRECACHE_URLS__', JSON.stringify(urls, null, 2)),
+      });
+    },
+  };
+}
+
 export default defineConfig(({mode}) => {
   // Make GEMINI_API_KEY from .env / .env.local available to the server-side
   // TTS handler only. It is NOT exposed to the browser bundle.
   const env = loadEnv(mode, process.cwd(), '');
-  for (const key of ['GEMINI_API_KEY', 'GEMINI_TTS_MODEL', 'GEMINI_TTS_MAX_RPM']) {
+  for (const key of [
+    'GEMINI_API_KEY',
+    'GEMINI_TTS_MODEL',
+    'GEMINI_TTS_MAX_RPM',
+    'GEMINI_TTS_MAX_PER_DAY',
+    'GEMINI_TTS_MAX_RPM_PER_CLIENT',
+  ]) {
     if (env[key] && !process.env[key]) process.env[key] = env[key];
   }
 
   return {
-    plugins: [react(), tailwindcss(), geminiTtsApi()],
+    plugins: [react(), tailwindcss(), geminiTtsApi(), pranaServiceWorker()],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

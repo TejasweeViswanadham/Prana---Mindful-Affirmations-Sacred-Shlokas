@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Navigation } from './components/Navigation';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PwaNotices } from './components/PwaNotices';
 import { AffirmationsView } from './components/AffirmationsView';
 import { ShlokasView } from './components/ShlokasView';
 import { DashboardView } from './components/DashboardView';
@@ -732,6 +733,9 @@ export default function App() {
         )}
         </ErrorBoundary>
       </main>
+
+      {/* Offline status and "new version ready" prompt */}
+      <PwaNotices />
 
       {/* Persistent Audio Player Bar */}
       <AudioPlayerBar

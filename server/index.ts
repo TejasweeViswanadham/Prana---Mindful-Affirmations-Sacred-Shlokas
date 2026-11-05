@@ -27,7 +27,10 @@ app.use(
     dotfiles: 'deny',
     maxAge: '1h',
     setHeaders: (res, file) => {
-      if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+      // The page, the offline worker and the manifest must always be checked for updates
+      if (/(\.html|[\\/]sw\.js|manifest\.json)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+      // Built files have a content hash in their name, so they can be kept for a long time
+      else if (/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     },
   })
 );

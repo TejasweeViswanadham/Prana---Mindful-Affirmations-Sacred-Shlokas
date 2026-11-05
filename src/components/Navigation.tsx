@@ -91,7 +91,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             <span className="hidden sm:inline">Breathe</span>
           </button>
 
-          <button onClick={onOpenMobileModal} title="Open on your phone" aria-label="Open on your phone" className={iconBtn}>
+          <button onClick={onOpenMobileModal} title="Install Prana / open on your phone" aria-label="Install Prana" className={iconBtn}>
             <Smartphone className="w-4 h-4" />
           </button>
 
