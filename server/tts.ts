@@ -27,10 +27,21 @@ const model = () => process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
 const MAX_TEXT_CHARS = 1500;
 const MAX_BODY_BYTES = 8_000;
 // Safety valves against runaway costs (per server process)
-const maxRequestsPerMinute = () => Number(process.env.GEMINI_TTS_MAX_RPM || 30);
-const maxRequestsPerDay = () => Number(process.env.GEMINI_TTS_MAX_PER_DAY || 2000);
+/** A limit from the environment; anything that isn't a whole number above 0 falls back to the default. */
+export function envLimit(name: string, fallback: number): number {
+  const n = Number(String(process.env[name] ?? '').trim().replace(/^"|"$/g, ''));
+  if (Number.isInteger(n) && n > 0) return n;
+  if (process.env[name]?.trim() && !warned.has(name)) {
+    warned.add(name);
+    console.warn(`[tts] ${name}="${process.env[name]}" is not a positive whole number; using ${fallback}`);
+  }
+  return fallback;
+}
+const warned = new Set<string>();
+const maxRequestsPerMinute = () => envLimit('GEMINI_TTS_MAX_RPM', 30);
+const maxRequestsPerDay = () => envLimit('GEMINI_TTS_MAX_PER_DAY', 2000);
 /** One visitor cannot use up everyone's share */
-const maxRequestsPerClientPerMinute = () => Number(process.env.GEMINI_TTS_MAX_RPM_PER_CLIENT || 12);
+const maxRequestsPerClientPerMinute = () => envLimit('GEMINI_TTS_MAX_RPM_PER_CLIENT', 12);
 
 const LANGS: readonly TtsLang[] = ['en', 'sa', 'te'];
 const VOICE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -342,7 +353,10 @@ function clientId(req: IncomingMessage): string {
  */
 function isCrossSite(req: IncomingMessage): boolean {
   const site = req.headers['sec-fetch-site'];
-  if (site && site !== 'same-origin' && site !== 'none') return true;
+  // The browser itself vouches for same-origin requests; other sites cannot fake this
+  // header. Trust it, so proxies that rewrite the Host header can't cause false refusals.
+  if (site === 'same-origin') return false;
+  if (site && site !== 'none') return true;
   const origin = req.headers.origin;
   if (origin) {
     try {
