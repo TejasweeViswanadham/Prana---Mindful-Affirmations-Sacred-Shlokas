@@ -101,11 +101,13 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
       case 'abundance':
         return { label: 'Wealth & Gold', icon: <Coins className="w-3.5 h-3.5" /> };
       case 'protection':
-        return { label: 'Tantric Shield', icon: <Shield className="w-3.5 h-3.5" /> };
+        return { label: 'Protection', icon: <Shield className="w-3.5 h-3.5" /> };
       case 'beauty':
         return { label: 'Beauty & Grace', icon: <Sparkles className="w-3.5 h-3.5" /> };
       case 'vitality':
         return { label: 'Vitality & Courage', icon: <Sun className="w-3.5 h-3.5" /> };
+      case 'peace':
+        return { label: 'Peace & Devotion', icon: <Crown className="w-3.5 h-3.5" /> };
       default:
         return { label: 'Sacred Hymn', icon: <Crown className="w-3.5 h-3.5" /> };
     }

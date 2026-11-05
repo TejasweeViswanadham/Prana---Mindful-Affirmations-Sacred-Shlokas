@@ -50,6 +50,8 @@ export interface SpeechSegment {
   deviceOnly?: boolean;
   /** Keep pauseAfterMs exactly (breathing rhythm), instead of stretching it with the speaking speed */
   exactPause?: boolean;
+  /** Hindi/Awadhi text in Devanagari (e.g. Hanuman Chalisa): Gemini reads it with Hindi pronunciation */
+  hindi?: boolean;
 }
 
 export interface PlaybackState {
@@ -1081,6 +1083,7 @@ class SoundEngine {
       gender: this.settings.style === 'vedic-chant' ? 'male' : 'female',
       slow: this.settings.rate < 0.85,
       voice: this.settings.cloudVoiceOverrides[seg.lang] ?? null,
+      ...(seg.hindi ? { form: 'hindi' as const } : {}),
     });
     // Out of quota or unreachable: stop asking for the rest of this session
     const off = clip.subscribe(() => {

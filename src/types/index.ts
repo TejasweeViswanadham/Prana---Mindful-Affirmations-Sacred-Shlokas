@@ -60,6 +60,8 @@ export interface Stotram {
   benefit: string; // Phalashruti
   englishMeaning?: string;
   category: 'abundance' | 'protection' | 'beauty' | 'vitality' | 'peace';
+  /** Language of the text; 'hindi' covers Awadhi (e.g. Hanuman Chalisa). Default Sanskrit. */
+  language?: 'sanskrit' | 'hindi';
   recommendedRepetition: number;
   recommendedCount?: number;
   verses: StotramVerse[];

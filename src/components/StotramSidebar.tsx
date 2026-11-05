@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Crown, Coins, Shield, Sparkles, Sun, ListMusic } from 'lucide-react';
 import { Stotram, ScriptLanguage } from '../types';
 
-type CategoryFilter = 'all' | 'abundance' | 'protection' | 'beauty' | 'vitality';
+type CategoryFilter = 'all' | 'abundance' | 'protection' | 'beauty' | 'vitality' | 'peace';
 
 const FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -10,6 +10,7 @@ const FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: 'protection', label: 'Protection' },
   { id: 'beauty', label: 'Beauty' },
   { id: 'vitality', label: 'Vitality' },
+  { id: 'peace', label: 'Peace' },
 ];
 
 const CATEGORY_STYLE: Record<Stotram['category'], { icon: React.ReactNode; tint: string }> = {
@@ -55,7 +56,7 @@ export const StotramSidebar: React.FC<StotramSidebarProps> = ({ stotras, selecte
   const nameFont = scriptLang === 'telugu' ? 'font-telugu' : scriptLang === 'sanskrit' ? 'font-devanagari' : 'font-serif';
 
   const filterChips = (
-    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Filter stotras">
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter stotras">
       {FILTERS.map(f => (
         <button
           key={f.id}

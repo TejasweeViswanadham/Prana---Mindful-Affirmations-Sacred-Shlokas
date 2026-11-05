@@ -14,6 +14,8 @@ export interface CloudSpeechRequest {
   gender: 'female' | 'male';
   slow: boolean;
   voice?: string | null;
+  /** 'hindi': Devanagari text in Hindi/Awadhi rather than Sanskrit */
+  form?: 'hindi';
 }
 
 export interface CloudStatus {
@@ -84,7 +86,8 @@ async function cachePut(key: string, value: ArrayBuffer): Promise<void> {
 }
 
 async function cacheKey(req: CloudSpeechRequest, model: string): Promise<string> {
-  const raw = JSON.stringify([CACHE_VERSION, model, req.lang, req.gender, req.slow, req.voice || '', req.text]);
+  // `form` only joins the key when set, so clips already cached on devices stay valid
+  const raw = JSON.stringify([CACHE_VERSION, model, req.lang, req.gender, req.slow, req.voice || '', req.text, ...(req.form ? [req.form] : [])]);
   try {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');

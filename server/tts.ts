@@ -18,6 +18,8 @@ export interface TtsRequest {
   slow?: boolean;
   /** Voice id from /api/tts/voices; empty = automatic Indian voice */
   voice?: string | null;
+  /** 'hindi': Devanagari text in Hindi/Awadhi (e.g. Hanuman Chalisa), not Sanskrit */
+  form?: 'hindi';
 }
 
 // Read lazily: env files may be loaded after this module is imported
@@ -45,6 +47,14 @@ const CATALOGUE_LANGUAGE: Record<TtsLang, string> = { en: 'en-IN', te: 'te-IN', 
 function styleFor(req: TtsRequest): string {
   const pace = req.slow ? ' Speak slowly.' : '';
   const depth = req.gender === 'male' ? ' Deep, resonant and steady.' : ' Soft, warm and gentle.';
+  if (req.form === 'hindi') {
+    return (
+      'Recite this devotional verse in Hindi (Awadhi), as it is sung in temples and homes across India, ' +
+      'with natural Hindi pronunciation: do not add the Sanskrit final vowel to words like "hanumān" or "rām". ' +
+      'Reverent and melodious, with a short pause at each single danda and a longer pause at each double danda.' +
+      depth + pace
+    );
+  }
   if (req.lang === 'sa') {
     return (
       'Recite this Sanskrit verse as a traditional devotional chant with correct classical Sanskrit pronunciation: ' +
@@ -155,12 +165,15 @@ function validate(input: unknown): TtsRequest {
   if (r.voice !== undefined && r.voice !== null && (typeof r.voice !== 'string' || !VOICE_ID.test(r.voice))) {
     throw new TtsError('Invalid voice', 400);
   }
+  if (r.form !== undefined && r.form !== 'hindi') throw new TtsError('Invalid request', 400);
+  if (r.form === 'hindi' && r.lang !== 'sa') throw new TtsError('Invalid request', 400);
   return {
     text,
     lang: r.lang as TtsLang,
     gender: r.gender as TtsGender | undefined,
     slow: r.slow as boolean | undefined,
     voice: (r.voice as string | null | undefined) || null,
+    form: r.form === 'hindi' ? 'hindi' : undefined,
   };
 }
 
@@ -195,7 +208,7 @@ async function prepare(input: unknown, client: string, mime: 'audio/wav' | 'audi
   takeQuota(client);
 
   const voice = await pickVoice(req);
-  const language = SPEECH_LANGUAGE[req.lang];
+  const language = req.form === 'hindi' ? 'hi-IN' : SPEECH_LANGUAGE[req.lang];
   const body = {
     model: model(),
     input: [

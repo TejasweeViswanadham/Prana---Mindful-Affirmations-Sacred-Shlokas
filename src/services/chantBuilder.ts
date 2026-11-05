@@ -75,13 +75,23 @@ function cleanVerse(text: string): string {
  * long text); Gemini gets the whole verse in one request, which sounds more
  * natural and keeps the number of (billed) requests low.
  */
-function verseSegments(src: ChantSource, script: ChantScript, meta: SpeechSegment['meta'], lastPause: number): SpeechSegment[] {
-  const deviceLines = chantLines(src, script);
+function verseSegments(
+  src: ChantSource,
+  script: ChantScript,
+  meta: SpeechSegment['meta'],
+  lastPause: number,
+  hindi = false
+): SpeechSegment[] {
+  // Hindi/Awadhi texts (Hanuman Chalisa) are always chanted from the Devanagari with a
+  // Hindi voice; the Telugu script is still shown for reading.
+  const audioScript: ChantScript = hindi ? 'sanskrit' : script;
+  const deviceLines = chantLines(src, audioScript);
   if (usingGemini()) {
-    const lang = resolveChantLanguage(script, 'gemini') as SpeechLang;
+    const lang = resolveChantLanguage(audioScript, 'gemini') as SpeechLang;
     return [{
       text: cleanVerse(lang === 'te' ? src.telugu : src.devanagari),
       lang,
+      ...(hindi ? { hindi: true } : {}),
       pauseAfterMs: lastPause,
       meta,
       deviceFallback: deviceLines.length
@@ -141,7 +151,7 @@ export function buildStotramSegments(stotram: Stotram, script: ChantScript, vers
   const segments: SpeechSegment[] = [];
   verses.forEach(({ v, i }) => {
     const meta = { trackId: stotram.id, verseIndex: i };
-    segments.push(...verseSegments(v, script, meta, BETWEEN_VERSES_PAUSE));
+    segments.push(...verseSegments(v, script, meta, BETWEEN_VERSES_PAUSE, stotram.language === 'hindi'));
     if (single && v.englishMeaning) segments.push(...englishSegments(v.englishMeaning, meta));
   });
   return markEnd(segments);
@@ -152,7 +162,9 @@ export function buildStotramOpeningSegments(stotram: Stotram, script: ChantScrip
   const verses = stotram.verses.slice(0, count && count > 0 ? count : stotram.verses.length);
   const segments: SpeechSegment[] = [];
   verses.forEach((v, i) => {
-    segments.push(...verseSegments(v, script, { trackId: stotram.id, verseIndex: i }, BETWEEN_VERSES_PAUSE));
+    segments.push(
+      ...verseSegments(v, script, { trackId: stotram.id, verseIndex: i }, BETWEEN_VERSES_PAUSE, stotram.language === 'hindi')
+    );
   });
   return markEnd(segments);
 }
