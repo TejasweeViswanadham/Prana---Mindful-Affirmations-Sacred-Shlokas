@@ -60,3 +60,32 @@ export function securityHeaders() {
     next();
   };
 }
+
+/**
+ * The same protections as a Cloudflare Pages / Netlify `_headers` file, for when the
+ * built app is served as static files without this server. Written to dist/ at build.
+ */
+export function staticHostHeadersFile(): string {
+  const rule = (pattern: string, headers: Record<string, string>) =>
+    [pattern, ...Object.entries(headers).map(([k, v]) => `  ${k}: ${v}`)].join('\n');
+  return [
+    '# Generated from server/security.ts at build time; edit that file, not this one.',
+    rule('/*', {
+      'Content-Security-Policy': CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': PERMISSIONS,
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    }),
+    // The page, the offline worker and the manifest must always be checked for updates
+    rule('/sw.js', { 'Cache-Control': 'no-cache' }),
+    rule('/manifest.json', { 'Cache-Control': 'no-cache' }),
+    rule('/index.html', { 'Cache-Control': 'no-cache' }),
+    // Built files have a content hash in their name, so they can be kept for a long time
+    rule('/assets/*', { 'Cache-Control': 'public, max-age=31536000, immutable' }),
+    '',
+  ].join('\n');
+}

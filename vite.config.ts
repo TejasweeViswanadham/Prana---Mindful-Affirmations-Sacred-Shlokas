@@ -5,7 +5,7 @@ import {readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 import {ttsMiddleware} from './server/tts.ts';
-import {securityHeaders} from './server/security.ts';
+import {securityHeaders, staticHostHeadersFile} from './server/security.ts';
 
 /** Serves the Gemini voice API (/api/tts) from the dev and preview servers. */
 function geminiTtsApi(): Plugin {
@@ -56,6 +56,20 @@ function pranaServiceWorker(): Plugin {
   };
 }
 
+/**
+ * Writes dist/_headers so static hosts (Cloudflare Pages, Netlify) send the same
+ * security and caching headers as server/index.ts.
+ */
+function staticHostHeaders(): Plugin {
+  return {
+    name: 'prana-static-host-headers',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({type: 'asset', fileName: '_headers', source: staticHostHeadersFile()});
+    },
+  };
+}
+
 export default defineConfig(({mode}) => {
   // Make GEMINI_API_KEY from .env / .env.local available to the server-side
   // TTS handler only. It is NOT exposed to the browser bundle.
@@ -71,7 +85,7 @@ export default defineConfig(({mode}) => {
   }
 
   return {
-    plugins: [react(), tailwindcss(), geminiTtsApi(), pranaServiceWorker()],
+    plugins: [react(), tailwindcss(), geminiTtsApi(), pranaServiceWorker(), staticHostHeaders()],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
