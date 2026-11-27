@@ -194,7 +194,11 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   const missingIndic = resolvedChant === 'romanised';
   const teluguFallback = chantScript === 'telugu' && resolvedChant !== 'te';
 
+  // A preview would replace (and lose) the recitation, so it is only offered when nothing is playing or paused
+  const sessionActive = isPlaying || isPaused;
+  const previewTitle = sessionActive ? 'Stop the current recitation to preview voices' : 'Preview this voice';
   const previewVoice = (lang: SpeechLang) => {
+    if (sessionActive) return;
     soundEngine.play([{ text: PREVIEW_TEXT[lang], lang, pauseAfterMs: 400 }], { owner: 'preview' });
   };
 
@@ -334,9 +338,10 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                       </select>
                       <button
                         onClick={() => previewVoice(lang)}
-                        title="Preview this voice"
+                        disabled={sessionActive}
+                        title={previewTitle}
                         aria-label={`Preview ${label}`}
-                        className="shrink-0 p-1.5 rounded-lg border border-orange-200 dark:border-stone-700 text-orange-700 dark:text-amber-300 bg-orange-50 dark:bg-stone-800 hover:bg-orange-100 cursor-pointer"
+                        className="shrink-0 p-1.5 rounded-lg border border-orange-200 dark:border-stone-700 text-orange-700 dark:text-amber-300 bg-orange-50 dark:bg-stone-800 hover:bg-orange-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>
@@ -368,10 +373,10 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                       </select>
                       <button
                         onClick={() => previewVoice(lang)}
-                        disabled={options.length === 0 && lang !== 'en'}
-                        title="Preview this voice"
+                        disabled={sessionActive || (options.length === 0 && lang !== 'en')}
+                        title={previewTitle}
                         aria-label={`Preview ${label}`}
-                        className="shrink-0 p-1.5 rounded-lg border border-orange-200 dark:border-stone-700 text-orange-700 dark:text-amber-300 bg-orange-50 dark:bg-stone-800 hover:bg-orange-100 disabled:opacity-40 cursor-pointer"
+                        className="shrink-0 p-1.5 rounded-lg border border-orange-200 dark:border-stone-700 text-orange-700 dark:text-amber-300 bg-orange-50 dark:bg-stone-800 hover:bg-orange-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>

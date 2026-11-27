@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Shuffle,
   Volume2,
@@ -81,14 +81,21 @@ export const SoundscapeSelector: React.FC<SoundscapeSelectorProps> = ({
     return SOUNDSCAPE_MOODS.find(m => m.id === selectedMoodId) || SOUNDSCAPE_MOODS[0];
   }, [selectedMoodId]);
 
-  // Clean up standalone audition when unmounting
+  // Once a recitation plays, it owns the ambient sound; the preview is over
+  useEffect(() => {
+    if (isPlaying) setStandaloneAudition(false);
+  }, [isPlaying]);
+
+  // Stop a standalone preview when the panel closes. The latest values are read from a
+  // ref so this runs only on unmount, not every time play/pause changes.
+  const auditionRef = useRef({ standaloneAudition, isPlaying });
+  auditionRef.current = { standaloneAudition, isPlaying };
   useEffect(() => {
     return () => {
-      if (standaloneAudition && !isPlaying) {
-        soundEngine.stopAmbient();
-      }
+      const { standaloneAudition: auditioning, isPlaying: playing } = auditionRef.current;
+      if (auditioning && !playing) soundEngine.stopAmbient();
     };
-  }, [standaloneAudition, isPlaying]);
+  }, []);
 
   // Handle Shuffle
   const handleShuffle = useCallback(() => {
@@ -121,7 +128,8 @@ export const SoundscapeSelector: React.FC<SoundscapeSelectorProps> = ({
   // Toggle standalone ambient audition
   const handleToggleAudition = useCallback(() => {
     if (standaloneAudition) {
-      soundEngine.fadeOutAmbient(0.8);
+      // During a recitation the ambient belongs to it; fading it here would leave it silent
+      if (!isPlaying) soundEngine.fadeOutAmbient(0.8);
       setStandaloneAudition(false);
     } else {
       if (activeSoundscape !== 'none') {
@@ -129,7 +137,7 @@ export const SoundscapeSelector: React.FC<SoundscapeSelectorProps> = ({
         setStandaloneAudition(true);
       }
     }
-  }, [standaloneAudition, activeSoundscape, ambientVolume]);
+  }, [standaloneAudition, activeSoundscape, ambientVolume, isPlaying]);
 
   const handleTuneToMood = (mood: SoundscapeMood) => {
     onSelectSoundscape(mood.primarySoundscape);
