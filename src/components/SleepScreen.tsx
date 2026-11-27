@@ -14,7 +14,7 @@ interface SleepScreenProps {
   onClose: () => void;
 }
 
-type WakeLockSentinelLike = { release: () => Promise<void> };
+type WakeLockSentinelLike = { release: () => Promise<void>; readonly released?: boolean };
 
 /**
  * Near-black bedside screen: a large, faint countdown that slowly drifts (so
@@ -46,7 +46,7 @@ export const SleepScreen: React.FC<SleepScreenProps> = ({ remainingMs, nowPlayin
     };
     request();
     // The lock is dropped when the tab is hidden; take it again on return
-    const onVisible = () => document.visibilityState === 'visible' && !lock && request();
+    const onVisible = () => document.visibilityState === 'visible' && (!lock || lock.released) && request();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;

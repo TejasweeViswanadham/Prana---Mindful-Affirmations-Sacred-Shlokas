@@ -14,7 +14,8 @@ class FxAudioService {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    // Safari reports 'interrupted' after calls or the screen lock, not only 'suspended'
+    if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       this.ctx.resume().catch(() => undefined);
     }
     return this.ctx;

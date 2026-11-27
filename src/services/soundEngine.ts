@@ -89,6 +89,9 @@ export interface PlayOptions {
 
 type Listener = (state: PlaybackState) => void;
 
+/** Give up on a Gemini line (and use the device voice) if no audio has arrived by then */
+const CLOUD_START_TIMEOUT_MS = 15000;
+
 const FEMALE_NAMES = [
   'female', 'woman', 'swara', 'neerja', 'shruti', 'heera', 'kalpana', 'lekha', 'veena', 'aditi',
   'raveena', 'kajal', 'ananya', 'aarohi', 'isha', 'sapna', 'zira', 'jenny', 'aria', 'samantha',
@@ -229,6 +232,12 @@ class SoundEngine {
       setTimeout(() => this.refreshVoices(), 500);
       setTimeout(() => this.refreshVoices(), 2000);
     }
+    if (typeof document !== 'undefined') {
+      // Coming back to the app (after a call, Siri or the screen lock): wake the audio up again
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.resumeIfNeeded();
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -308,6 +317,10 @@ class SoundEngine {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
+      // The OS can pause our audio (interruptions); pick it back up while a session is on
+      this.ctx.addEventListener('statechange', () => {
+        if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.resumeIfNeeded();
+      });
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(1, this.ctx.currentTime);
       this.masterGain.connect(this.ctx.destination);
@@ -321,9 +334,22 @@ class SoundEngine {
       this.speechGain.connect(this.masterGain);
     }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => undefined);
-    }
+    this.resumeAudio();
+  }
+
+  /**
+   * Resume the AudioContext if it is not running. Safari uses 'interrupted' (not
+   * 'suspended') after a phone call, Siri or locking the screen, so check for 'running'.
+   */
+  private resumeAudio(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return Promise.resolve();
+    return ctx.resume().catch(() => undefined);
+  }
+
+  /** Resume audio only while something should be audible. */
+  private resumeIfNeeded() {
+    if (this.state.status === 'playing' || this.isAmbientRunning()) void this.resumeAudio();
   }
 
   public isAmbientRunning(): boolean {
@@ -1115,7 +1141,8 @@ class SoundEngine {
     this.cloudResume = null;
 
     if (!(clip.length > 0 || clip.done)) this.setState({ loading: true });
-    await clip.whenPlayable();
+    // The clip aborts itself when the network stalls; this is a last safety net
+    await Promise.race([clip.whenPlayable(), new Promise<void>(r => setTimeout(r, CLOUD_START_TIMEOUT_MS))]);
     if (token !== this.utteranceToken || session !== this.state.sessionId || this.state.status !== 'playing') return;
     if (clip.length === 0) {
       // Nothing arrived: use the device voice for this line
@@ -1127,7 +1154,7 @@ class SoundEngine {
 
     this.initAudio();
     const ctx = this.ctx!;
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
+    await this.resumeAudio();
     if (token !== this.utteranceToken || this.state.status !== 'playing') return;
 
     this.startCloudPlayback(key, clip, startSample, token);

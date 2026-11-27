@@ -46,7 +46,7 @@ import { GRAND_STOTRAS } from './data/stotras';
 import { StotrasView } from './components/StotrasView';
 import { StressReliefView } from './components/StressReliefView';
 import { soundEngine, PlaybackState, ChantScript, SpeechLang, VoiceEngine } from './services/soundEngine';
-import { getCloudStatus } from './services/cloudVoice';
+import { getCloudStatus, hasSavedCloudVoice } from './services/cloudVoice';
 import { buildAffirmationSegments, buildShlokaSegments, buildStotramSegments } from './services/chantBuilder';
 
 function readStored(key: string): string | null {
@@ -153,7 +153,14 @@ export default function App() {
   // Is Gemini configured on the server? (null = still checking)
   const [cloudAvailable, setCloudAvailable] = useState<boolean | null>(null);
   useEffect(() => {
-    getCloudStatus().then(s => setCloudAvailable(s.enabled));
+    // Offline, keep Gemini selected if it worked before: lines saved on this device still
+    // play, and the rest fall back to the device voice. Check again when back online.
+    const check = (refresh: boolean) =>
+      getCloudStatus(refresh).then(s => setCloudAvailable(s.enabled || (!navigator.onLine && hasSavedCloudVoice())));
+    check(false);
+    const onOnline = () => check(true);
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
   }, []);
   const effectiveEngine: VoiceEngine = voiceEngine === 'gemini' && cloudAvailable ? 'gemini' : 'device';
 

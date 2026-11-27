@@ -97,15 +97,53 @@ async function cacheKey(req: CloudSpeechRequest, model: string): Promise<string>
 }
 
 let statusPromise: Promise<CloudStatus> | null = null;
+const MODEL_KEY = 'prana_cloud_model_v1';
 
-/** Whether the server has a Gemini key configured. */
+/** The Gemini model from the last successful status check, so saved clips can be found offline. */
+function lastKnownModel(): string | null {
+  try {
+    return localStorage.getItem(MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the server has a Gemini key configured. A good answer is kept for the
+ * session; a failed check (offline, server down) is not, so the next call tries again.
+ */
 export function getCloudStatus(refresh = false): Promise<CloudStatus> {
   if (!statusPromise || refresh) {
-    statusPromise = fetch('/api/tts/status')
-      .then(r => (r.ok ? r.json() : { enabled: false }))
-      .catch(() => ({ enabled: false }));
+    const attempt: Promise<CloudStatus> = fetch('/api/tts/status')
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error(`status ${r.status}`))))
+      .then((j: CloudStatus) => {
+        if (j.enabled && j.model) {
+          try {
+            localStorage.setItem(MODEL_KEY, j.model);
+          } catch {
+            /* storage blocked */
+          }
+        }
+        return j;
+      })
+      .catch(() => {
+        if (statusPromise === attempt) statusPromise = null;
+        return { enabled: false };
+      });
+    statusPromise = attempt;
   }
   return statusPromise;
+}
+
+/** True once Gemini has worked on this device, so clips saved then may play offline. */
+export function hasSavedCloudVoice(): boolean {
+  return lastKnownModel() !== null;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    statusPromise = null;
+  });
 }
 
 const voiceLists = new Map<CloudLang, Promise<CloudVoiceOption[]>>();
@@ -123,6 +161,8 @@ export function getCloudVoices(lang: CloudLang): Promise<CloudVoiceOption[]> {
 }
 
 const inFlight = new Map<string, CloudClip>();
+/** Abort a Gemini request when no audio has arrived for this long */
+const STALL_TIMEOUT_MS = 10000;
 
 /**
  * Audio for one line, filled progressively while Gemini streams it.
@@ -232,8 +272,10 @@ export function openCloudClip(req: CloudSpeechRequest): CloudClip {
   const clip = new CloudClip();
   (async () => {
     const status = await getCloudStatus();
-    if (!status.enabled) throw new CloudVoiceError('Gemini voice is not configured', 503);
-    const key = await cacheKey(req, status.model || '');
+    // Offline or server unreachable: clips saved earlier on this device can still play
+    const model = status.enabled ? status.model || '' : lastKnownModel();
+    if (model === null) throw new CloudVoiceError('Gemini voice is not configured', 503);
+    const key = await cacheKey(req, model);
 
     const cached = await cacheGet(key);
     if (cached && cached.byteLength > 0) {
@@ -241,6 +283,7 @@ export function openCloudClip(req: CloudSpeechRequest): CloudClip {
       clip.finish();
       return;
     }
+    if (!status.enabled) throw new CloudVoiceError('Gemini voice is not available right now', 503);
     // Same line already streaming (e.g. prefetch): follow that clip instead of paying twice
     const existing = inFlight.get(key);
     if (existing) {
@@ -257,12 +300,23 @@ export function openCloudClip(req: CloudSpeechRequest): CloudClip {
       return;
     }
     inFlight.set(key, clip);
+    // Abort if the server goes quiet (no response, or the stream stalls), so playback can
+    // fall back to the device voice instead of waiting forever
+    const controller = new AbortController();
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const armStallTimer = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => controller.abort(), STALL_TIMEOUT_MS);
+    };
+    armStallTimer();
     try {
       const res = await fetch('/api/tts/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
+        signal: controller.signal,
       });
+      armStallTimer();
       if (!res.ok) throw await readError(res);
       const rate = Number(res.headers.get('X-Sample-Rate')) || 24000;
       clip.sampleRate = rate;
@@ -271,6 +325,7 @@ export function openCloudClip(req: CloudSpeechRequest): CloudClip {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          armStallTimer();
           if (value) clip.appendPcm(value);
         }
       } else {
@@ -281,8 +336,10 @@ export function openCloudClip(req: CloudSpeechRequest): CloudClip {
       void cachePut(key, clip.pcmBytes().buffer as ArrayBuffer);
     } catch (err) {
       // Keep whatever audio arrived; report the problem so the engine can fall back for the rest
-      clip.finish(err instanceof CloudVoiceError ? err : new CloudVoiceError((err as Error).message || 'Network error', 503));
+      const message = controller.signal.aborted ? 'Gemini voice timed out' : (err as Error).message || 'Network error';
+      clip.finish(err instanceof CloudVoiceError ? err : new CloudVoiceError(message, 503));
     } finally {
+      clearTimeout(stallTimer);
       inFlight.delete(key);
     }
   })().catch(err => clip.finish(err instanceof CloudVoiceError ? err : new CloudVoiceError(String(err), 503)));
