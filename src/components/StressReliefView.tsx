@@ -511,9 +511,9 @@ export const StressReliefView: React.FC = () => {
             </div>
           </div>
 
-          {/* Bubbles Grid (6 x 6) */}
-          <div className="p-6 rounded-2xl bg-gradient-to-br from-amber-50 via-rose-50 to-orange-50 dark:from-stone-900 dark:via-stone-900 dark:to-stone-900/80 border border-orange-200/60 dark:border-stone-800 max-w-2xl mx-auto shadow-inner">
-            <div className="grid grid-cols-6 gap-3 sm:gap-4 place-items-center">
+          {/* Bubbles Grid: 4 across on phones (9 rows), 6 x 6 from the sm breakpoint */}
+          <div className="p-3 sm:p-6 rounded-2xl bg-gradient-to-br from-amber-50 via-rose-50 to-orange-50 dark:from-stone-900 dark:via-stone-900 dark:to-stone-900/80 border border-orange-200/60 dark:border-stone-800 max-w-2xl mx-auto shadow-inner">
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 sm:gap-4 place-items-center">
               {poppedState.map((popped, idx) => {
                 const word = AFFIRMATION_WORDS[idx % AFFIRMATION_WORDS.length];
                 const colorGradients = [
@@ -532,7 +532,7 @@ export const StressReliefView: React.FC = () => {
                     type="button"
                     onClick={() => handlePopBubble(idx)}
                     aria-label={`Pop bubble ${idx + 1}: ${word}`}
-                    className={`relative w-12 h-12 sm:w-16 sm:h-16 rounded-full transition-all duration-200 flex flex-col items-center justify-center select-none cursor-pointer ${
+                    className={`relative w-full max-w-16 aspect-square rounded-full transition-all duration-200 flex flex-col items-center justify-center select-none cursor-pointer ${
                       popped
                         ? 'scale-90 bg-stone-200/70 dark:bg-stone-800/80 shadow-inner border border-stone-300 dark:border-stone-700'
                         : `scale-100 bg-gradient-to-br ${grad} dark:from-stone-700 dark:to-stone-800 shadow-[0_6px_14px_rgba(0,0,0,0.12)] hover:scale-105 active:scale-95 border-2 border-white/80 dark:border-stone-600`

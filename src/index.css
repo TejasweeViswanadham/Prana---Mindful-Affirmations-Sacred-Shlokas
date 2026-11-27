@@ -108,11 +108,14 @@
   overflow-wrap: anywhere;
 }
 
-/* Custom smooth transitions for mindfulness theme */
-* {
-  transition-property: background-color, border-color, color, fill, stroke;
-  transition-duration: 200ms;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+/* Custom smooth transitions for mindfulness theme. Kept in the base layer so
+   Tailwind's transition-* / duration-* utilities can still override it. */
+@layer base {
+  * {
+    transition-property: background-color, border-color, color, fill, stroke;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 /* Breathing animation for meditative affirmations */
