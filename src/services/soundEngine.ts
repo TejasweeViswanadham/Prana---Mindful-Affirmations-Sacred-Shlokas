@@ -830,7 +830,9 @@ class SoundEngine {
   // ---------------------------------------------------------------------------
 
   public play(segments: SpeechSegment[], options: PlayOptions = {}): boolean {
-    if (!this.speechSynth || segments.length === 0) return false;
+    if (segments.length === 0) return false;
+    // No built-in speech (some in-app browsers): only the Gemini voice can play
+    if (!this.speechSynth && this.settings.engine !== 'gemini') return false;
 
     const owner = options.owner ?? 'main';
     if (this.state.status !== 'idle') {
@@ -992,8 +994,14 @@ class SoundEngine {
   }
 
   private speakDevice(seg: SpeechSegment) {
-    if (!this.speechSynth) return;
     const token = ++this.utteranceToken;
+    if (!this.speechSynth) {
+      // Nothing can say this line here; move on rather than leaving the session stuck
+      setTimeout(() => {
+        if (token === this.utteranceToken && this.state.status === 'playing') this.onSegmentDone();
+      }, 0);
+      return;
+    }
     const voice = this.pickVoice(seg.lang);
     const u = new SpeechSynthesisUtterance(seg.text);
     if (voice) {

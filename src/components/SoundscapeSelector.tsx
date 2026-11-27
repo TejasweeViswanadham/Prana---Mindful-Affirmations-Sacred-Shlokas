@@ -311,7 +311,18 @@ export const SoundscapeSelector: React.FC<SoundscapeSelectorProps> = ({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => onSelectSoundscape(opt.id)}
+                onClick={() => {
+                  onSelectSoundscape(opt.id);
+                  // While previewing on its own, play the newly picked soundscape straight away
+                  if (!isPlaying && standaloneAudition) {
+                    if (opt.id === 'none') {
+                      soundEngine.fadeOutAmbient(0.8);
+                      setStandaloneAudition(false);
+                    } else {
+                      soundEngine.startSoundscape(opt.id, ambientVolume);
+                    }
+                  }
+                }}
                 className={`relative text-left p-3 rounded-xl border transition-all cursor-pointer bg-gradient-to-br ${
                   styling.light
                 } dark:from-stone-900 dark:to-stone-900/90 ${
@@ -372,7 +383,11 @@ export const SoundscapeSelector: React.FC<SoundscapeSelectorProps> = ({
             max="1"
             step="0.05"
             value={ambientVolume}
-            onChange={e => onVolumeChange(parseFloat(e.target.value))}
+            onChange={e => {
+              const v = parseFloat(e.target.value);
+              onVolumeChange(v);
+              if (!isPlaying && standaloneAudition) soundEngine.setAmbientVolume(v);
+            }}
             className="w-full accent-orange-500"
           />
         </div>
