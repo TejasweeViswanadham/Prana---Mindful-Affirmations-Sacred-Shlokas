@@ -47,7 +47,15 @@ function pranaServiceWorker(): Plugin {
       // `/index.html`) because static hosts such as Cloudflare Pages redirect /index.html to /.
       const urls = ['/', ...[...new Set([...built, ...statics])].filter(f => f !== 'index.html').sort().map(f => `/${f}`)];
       const template = readFileSync(path.join(root, 'pwa', 'sw.template.js'), 'utf8');
-      const version = createHash('sha256').update(urls.join('|')).update(template).digest('hex').slice(0, 12);
+      // Hash file contents, not just names: public files (manifest, icons) keep their names
+      // when edited, and a byte-identical sw.js would never update on installed phones.
+      const hash = createHash('sha256').update(urls.join('|')).update(template);
+      for (const name of Object.keys(bundle).sort()) {
+        const out = bundle[name];
+        if (name !== 'sw.js') hash.update(name).update(out.type === 'chunk' ? out.code : out.source);
+      }
+      for (const f of statics) hash.update(f).update(readFileSync(path.join(root, 'public', f)));
+      const version = hash.digest('hex').slice(0, 12);
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
