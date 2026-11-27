@@ -582,6 +582,8 @@ export default function App() {
     const summary = await cryptoStorage.importBackup(fileText, passphrase);
     await reloadVault();
     setFavoriteIds(cryptoStorage.loadFavorites());
+    // importBackup saved the merged routines; pick them up, or the next routine save overwrites them
+    setCustomRoutines(loadCustomRoutines());
     const custom = cryptoStorage.loadCustomAffirmations();
     setAffirmations(prev => {
       const have = new Set(prev.map(a => a.id));
@@ -620,14 +622,32 @@ export default function App() {
     setCloudSnapshots(prev => [snap, ...prev]);
   }, [reflections]);
 
+  /** Bring back reflections from a snapshot. Entries already here are kept, so nothing written since is lost. */
   const handleRestoreSnapshot = useCallback(async (snapshot: CloudBackupSnapshot) => {
+    if (!window.confirm(`Restore reflections from the snapshot of ${snapshot.formattedDate}? Entries missing from your journal will be added back; nothing you have now is removed.`)) return;
+    let restored: DailyReflection[];
     try {
-      const restored = await cryptoStorage.decryptPayload<DailyReflection[]>(snapshot.encryptedVault);
-      setReflections(restored);
-      await cryptoStorage.saveReflections(restored);
+      restored = await cryptoStorage.decryptPayload<DailyReflection[]>(snapshot.encryptedVault);
     } catch {
       alert('Unable to decrypt snapshot with current session key.');
+      return;
     }
+    const current = await cryptoStorage.loadReflections();
+    const have = new Set(current.map(r => r.id));
+    const missing = (Array.isArray(restored) ? restored : []).filter(r => r && typeof r.id === 'string' && !have.has(r.id));
+    if (missing.length === 0) {
+      alert('Your journal already has every reflection in this snapshot.');
+      return;
+    }
+    const merged = [...missing, ...current].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    try {
+      await cryptoStorage.saveReflections(merged);
+    } catch {
+      alert('Could not save the restored reflections. Your journal was not changed.');
+      return;
+    }
+    setReflections(merged);
+    alert(`Restored ${missing.length} reflection${missing.length === 1 ? '' : 's'}.`);
   }, []);
 
   // Filtered favorite lists
