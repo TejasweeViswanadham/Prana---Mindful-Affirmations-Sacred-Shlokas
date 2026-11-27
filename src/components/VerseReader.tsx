@@ -36,7 +36,9 @@ export const VerseReader: React.FC<VerseReaderProps> = ({
   const [index, setIndex] = useState(Math.min(Math.max(0, startIndex), total - 1));
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [follow, setFollow] = useState(true);
+  // Follow the chant only if the reader opened on the verse being chanted (or nothing is
+  // chanting yet); opening another verse on purpose shouldn't jump away from it
+  const [follow, setFollow] = useState(activeVerseIndex === null || activeVerseIndex === startIndex);
   const drag = useRef<{ x: number; y: number; id: number; horizontal: boolean | null } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 

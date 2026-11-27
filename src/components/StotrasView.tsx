@@ -137,7 +137,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
               <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
                 Select Display Script
               </span>
-              <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-800 rounded-xl">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 dark:bg-stone-800 rounded-xl">
                 <button
                   onClick={() => setScriptLang('english')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
@@ -303,7 +303,7 @@ export const StotrasView: React.FC<StotrasViewProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="text-xs text-stone-500">Presets:</div>
               {[1, 3, 11, 21].map(cnt => (
                 <button

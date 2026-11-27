@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Navigation } from './components/Navigation';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -14,6 +14,7 @@ import { SleepScreen } from './components/SleepScreen';
 import {
   BUILT_IN_ROUTINES,
   Routine,
+  RoutineStep,
   buildRoutineSegments,
   loadCustomRoutines,
   markRoutineDone,
@@ -23,7 +24,6 @@ import {
 } from './services/routines';
 import { AffirmationsView } from './components/AffirmationsView';
 import { ShlokasView } from './components/ShlokasView';
-import { DashboardView } from './components/DashboardView';
 import { FavoritesView } from './components/FavoritesView';
 import { SecuritySyncModal } from './components/SecuritySyncModal';
 import { BreathingModal } from './components/BreathingModal';
@@ -44,7 +44,6 @@ import {
 import { INITIAL_AFFIRMATIONS, SACRED_SHLOKAS } from './data/library';
 import { GRAND_STOTRAS } from './data/stotras';
 import { StotrasView } from './components/StotrasView';
-import { StressReliefView } from './components/StressReliefView';
 import { soundEngine, PlaybackState, ChantScript, SpeechLang, VoiceEngine } from './services/soundEngine';
 import { getCloudStatus, hasSavedCloudVoice } from './services/cloudVoice';
 import { buildAffirmationSegments, buildShlokaSegments, buildStotramSegments } from './services/chantBuilder';
@@ -67,6 +66,10 @@ function writeStored(key: string, value: string) {
 import { cryptoStorage, cleanReflections, ImportSummary, VaultLockedError } from './services/cryptoStorage';
 import { activityLog } from './services/activityLog';
 
+
+// Heavier tabs load on first visit, so the app opens faster (the offline worker still saves them)
+const DashboardView = lazy(() => import('./components/DashboardView').then(m => ({ default: m.DashboardView })));
+const StressReliefView = lazy(() => import('./components/StressReliefView').then(m => ({ default: m.StressReliefView })));
 /** Play counts come from what this person actually played (0 on a fresh install). */
 function withRealPlayCounts<T extends { id: string; playCount: number }>(items: T[]): T[] {
   const counts = activityLog.playCounts();
@@ -87,9 +90,31 @@ const CATEGORY_CANVAS_THEMES: Record<Category, { orb1: string; orb2: string; orb
   evening: { orb1: 'bg-indigo-300/35', orb2: 'bg-violet-200/40', orb3: 'bg-rose-200/35' },
 };
 
+const TABS = ['affirmations', 'shlokas', 'stotras', 'stress-relief', 'dashboard', 'favorites'] as const;
+type AppTab = (typeof TABS)[number];
+
+/** The tab named in the address (#stotras…); the home tab has no hash. */
+function tabFromHash(): AppTab {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash.slice(1);
+  return (TABS as readonly string[]).includes(hash) ? (hash as AppTab) : 'affirmations';
+}
+
 export default function App() {
-  // Navigation & Tabs
-  const [activeTab, setActiveTab] = useState<'affirmations' | 'shlokas' | 'stotras' | 'stress-relief' | 'dashboard' | 'favorites'>('affirmations');
+  // Navigation & Tabs. Each tab is a history entry, so the phone's back button goes to the
+  // previous tab instead of leaving the app.
+  const [activeTab, setActiveTabState] = useState<AppTab>(tabFromHash);
+  const setActiveTab = useCallback((tab: AppTab) => {
+    setActiveTabState(tab);
+    const hash = tab === 'affirmations' ? '' : `#${tab}`;
+    if (window.location.hash !== hash) {
+      window.history.pushState(null, '', hash || window.location.pathname + window.location.search);
+    }
+  }, []);
+  useEffect(() => {
+    const onPop = () => setActiveTabState(tabFromHash());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [activeCategory, setActiveCategory] = useState<Category>('all');
 
   // Dark Mode
@@ -678,6 +703,18 @@ export default function App() {
   // ---------------------------------------------------------------- Daily routines
   const [customRoutines, setCustomRoutines] = useState<Routine[]>(() => loadCustomRoutines());
   const [doneToday, setDoneToday] = useState<Set<string>>(() => routinesDoneToday());
+  // Re-check when the app is opened again, so yesterday's ticks clear after midnight
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setDoneToday(routinesDoneToday());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
   const routines = useMemo(() => [...BUILT_IN_ROUTINES, ...customRoutines], [customRoutines]);
   const routineLib = useMemo(
     () => ({ affirmations, shlokas, stotras, favoriteIds }),
@@ -734,15 +771,23 @@ export default function App() {
     [stotras, favoriteIds]
   );
 
+  /** Everything saved, in one session: affirmations, then shlokas, then stotras (all verses). */
   const handlePlayAllFavorites = useCallback(() => {
-    if (favoriteAffirmations.length > 0) {
-      handlePlayAffirmationFlow(favoriteAffirmations);
-    } else if (favoriteStotras.length > 0) {
-      startTrack(favoriteStotras[0], 'stotram');
-    } else if (favoriteShlokas.length > 0) {
-      startTrack(favoriteShlokas[0], 'shloka');
-    }
-  }, [favoriteAffirmations, favoriteStotras, favoriteShlokas, handlePlayAffirmationFlow, startTrack]);
+    const steps: RoutineStep[] = [
+      ...(favoriteAffirmations.length ? [{ kind: 'affirmations', source: 'favorites', count: favoriteAffirmations.length } as const] : []),
+      ...favoriteShlokas.map(s => ({ kind: 'shloka', id: s.id }) as const),
+      ...favoriteStotras.map(s => ({ kind: 'stotram', id: s.id, verses: 0 }) as const),
+    ];
+    const segments = buildRoutineSegments({ id: 'favorites_all', name: 'All saved', icon: 'heart', steps }, routineLib, chantScript);
+    if (segments.length === 0) return;
+    soundEngine.play(segments, {
+      owner: 'main',
+      withAmbient: true,
+      ringBell: true,
+      onTrackComplete: id =>
+        handleTrackComplete(id.startsWith('shloka_') ? 'shloka' : id.startsWith('stotram_') ? 'stotram' : 'affirmation', id),
+    });
+  }, [favoriteAffirmations, favoriteStotras, favoriteShlokas, routineLib, chantScript, handleTrackComplete]);
 
   /** Apply the welcome choices and take the user straight to what they came for. */
   const handleWelcomeDone = useCallback(({ goal, startNow }: WelcomeResult) => {
@@ -810,6 +855,7 @@ export default function App() {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
         {/* A failure inside one section never takes down the player or the other tabs */}
         <ErrorBoundary section resetKey={activeTab}>
+        <Suspense fallback={<div className="py-24 text-center text-sm text-stone-500 dark:text-stone-400" role="status">Loading…</div>}>
         {activeTab === 'affirmations' && (
           <AffirmationsView
             affirmations={affirmations}
@@ -908,6 +954,7 @@ export default function App() {
             onPlayAllFavorites={handlePlayAllFavorites}
           />
         )}
+        </Suspense>
         </ErrorBoundary>
       </main>
 

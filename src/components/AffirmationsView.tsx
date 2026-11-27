@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Affirmation, Category } from '../types';
 
+import { copyText } from '../services/clipboard';
 interface AffirmationsViewProps {
   affirmations: Affirmation[];
   activeCategory: Category;
@@ -199,9 +200,11 @@ export const AffirmationsView: React.FC<AffirmationsViewProps> = ({
   const bannerInfo = CATEGORY_BANNERS[activeCategory] || CATEGORY_BANNERS.all;
 
   const handleCopy = (item: Affirmation) => {
-    navigator.clipboard.writeText(item.text);
-    setCopiedId(item.id);
-    setTimeout(() => setCopiedId(null), 2000);
+    void copyText(item.text).then(ok => {
+      if (!ok) return;
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    });
   };
 
   return (

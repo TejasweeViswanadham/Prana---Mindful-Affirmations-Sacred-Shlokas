@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { X, Smartphone, Copy, Check, Globe, WifiOff, ShieldCheck, QrCode, Download, CheckCircle2 } from 'lucide-react';
 import { promptInstall, usePwa } from '../pwa/pwa';
 
+import { copyText } from '../services/clipboard';
 interface MobileAccessModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -40,9 +41,11 @@ export const MobileAccessModal: React.FC<MobileAccessModalProps> = ({
   if (!isOpen) return null;
 
   const handleCopyLink = () => {
-    navigator.clipboard?.writeText(publicAppUrl).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    void copyText(publicAppUrl).then(ok => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
   };
 
   return (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Eraser,
   Undo2,
@@ -433,7 +433,11 @@ const surprisePrefKey = 'prana_mandala_surprise_on_refresh';
 function loadCustomDesigns(): Design[] {
   try {
     const raw = localStorage.getItem(customDesignsKey);
-    return raw ? JSON.parse(raw) : [];
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    // Skip anything malformed instead of crashing when the design is drawn
+    return Array.isArray(list)
+      ? list.filter((d): d is Design => !!d && typeof d.id === 'string' && Array.isArray(d.rings))
+      : [];
   } catch {
     return [];
   }
@@ -467,6 +471,20 @@ export const MandalaColoring: React.FC = () => {
   // Stored or generated designs
   const [customDesigns, setCustomDesigns] = useState<Design[]>(() => loadCustomDesigns());
   const allDesigns = useMemo(() => [...PRESET_DESIGNS, ...customDesigns], [customDesigns]);
+
+  // Remove colouring saved for generated designs that are no longer in the list
+  useEffect(() => {
+    try {
+      const keep = new Set(customDesigns.map(d => storageKey(d.id)));
+      const prefix = storageKey('gen-');
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(prefix) && !keep.has(key)) localStorage.removeItem(key);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [customDesigns]);
 
   // Initial design selection
   const [designId, setDesignId] = useState<string>(() => {
@@ -505,17 +523,23 @@ export const MandalaColoring: React.FC = () => {
   const [symmetryMode, setSymmetryMode] = useState<boolean>(true);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Load fills on design change
-  useEffect(() => {
+  // Load fills on design change. A layout effect runs before paint, so the new design is
+  // never drawn with the previous design's colours (region ids repeat across designs).
+  useLayoutEffect(() => {
     setFills(loadFills(designId));
     setHistory([]);
     setRedoStack([]);
   }, [designId]);
 
+  // One timer for the toast, so a new message isn't hidden early by the previous one's timer
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((msg: string) => {
     setNotice(msg);
-    const timer = setTimeout(() => setNotice(null), 2400);
-    return () => clearTimeout(timer);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setNotice(null), 2400);
+  }, []);
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
   const commit = (next: Fills) => {

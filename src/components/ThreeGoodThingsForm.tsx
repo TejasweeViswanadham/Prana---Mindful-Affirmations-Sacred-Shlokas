@@ -24,6 +24,7 @@ import { GuidedJournalEntry, MoodRating, DailyReflection } from '../types';
 import { fxAudio } from '../services/fxAudio';
 import { activityLog, localDateKey } from '../services/activityLog';
 
+import { copyText } from '../services/clipboard';
 interface ThreeGoodThingsFormProps {
   /** Resolves true once stored (false if the journal is locked) */
   onSaveToJournal: (entry: GuidedJournalEntry) => Promise<boolean>;
@@ -170,7 +171,8 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
       textToCopy += entry.responseContent;
     }
 
-    navigator.clipboard.writeText(textToCopy).then(() => {
+    void copyText(textToCopy).then(ok => {
+      if (!ok) return;
       setCopiedId(entry.id);
       setTimeout(() => setCopiedId(null), 2000);
     });

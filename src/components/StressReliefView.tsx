@@ -280,9 +280,13 @@ export const StressReliefView: React.FC = () => {
     { id: 3, x: 220, y: 240, size: 38, rotation: 40, color: '#e879f9' },
   ]);
 
+  /** Starts the ripple animation; set while the pond is shown. */
+  const pondKickRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     if (activeTab !== 'pond') return;
-    let animId: number;
+    let animId = 0;
+    let running = false;
     const canvas = pondCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -327,11 +331,22 @@ export const StressReliefView: React.FC = () => {
         ctx.restore();
       });
 
-      animId = requestAnimationFrame(render);
+      // Only keep animating while there are ripples; a still pond needs no redraws
+      if (ripplesRef.current.length > 0) animId = requestAnimationFrame(render);
+      else running = false;
     };
 
-    animId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(animId);
+    const kick = () => {
+      if (running) return;
+      running = true;
+      animId = requestAnimationFrame(render);
+    };
+    pondKickRef.current = kick;
+    kick(); // draw the water once
+    return () => {
+      cancelAnimationFrame(animId);
+      pondKickRef.current = () => {};
+    };
   }, [activeTab]);
 
   const handlePondClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -344,6 +359,7 @@ export const StressReliefView: React.FC = () => {
       maxRadius: 280,
       alpha: 0.9,
     });
+    pondKickRef.current();
     fxAudio.playWaterDrop();
 
     // Occasional lotus drop
@@ -734,7 +750,7 @@ export const StressReliefView: React.FC = () => {
                   width={CANVAS_W}
                   height={CANVAS_H}
                   onClick={handlePondClick}
-                  className="block w-full h-auto rounded-xl touch-none cursor-pointer"
+                  className="block w-full h-auto rounded-xl touch-manipulation cursor-pointer"
                 />
 
                 {/* Floating Lotus Blossoms */}
