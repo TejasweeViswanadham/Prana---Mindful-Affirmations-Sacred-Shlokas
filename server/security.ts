@@ -83,6 +83,7 @@ export function staticHostHeadersFile(): string {
     // The page, the offline worker and the manifest must always be checked for updates
     rule('/sw.js', { 'Cache-Control': 'no-cache' }),
     rule('/manifest.json', { 'Cache-Control': 'no-cache' }),
+    rule('/', { 'Cache-Control': 'no-cache' }),
     rule('/index.html', { 'Cache-Control': 'no-cache' }),
     // Built files have a content hash in their name, so they can be kept for a long time
     rule('/assets/*', { 'Cache-Control': 'public, max-age=31536000, immutable' }),

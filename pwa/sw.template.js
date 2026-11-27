@@ -23,10 +23,25 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches
       .open(PRECACHE)
-      .then(cache => cache.addAll(PRECACHE_URLS.map(url => new Request(url, { cache: 'reload' }))))
+      .then(cache => Promise.all(PRECACHE_URLS.map(url => precache(cache, url))))
   );
   // The first install takes over straight away; later versions wait until the user taps "Refresh"
 });
+
+/**
+ * Some static hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to
+ * show a saved redirected response as a page, so store a plain copy instead.
+ */
+async function precache(cache, url) {
+  const res = await fetch(new Request(url, { cache: 'reload' }));
+  if (!res.ok) throw new Error(`Precache failed for ${url}: ${res.status}`);
+  await cache.put(url, res.redirected ? await unredirect(res) : res);
+}
+
+async function unredirect(res) {
+  const body = await res.blob();
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
 
 self.addEventListener('activate', event => {
   event.waitUntil(
@@ -100,7 +115,7 @@ async function networkFirstPage(request) {
     if (res && res.ok) return res;
     throw new Error('bad response');
   } catch {
-    const cached = (await caches.match('/index.html')) || (await caches.match('/'));
+    const cached = (await caches.match('/')) || (await caches.match('/index.html'));
     if (cached) return cached;
     return new Response('<h1>Prana is offline</h1><p>Open the app once with internet to save it on this device.</p>', {
       status: 503,

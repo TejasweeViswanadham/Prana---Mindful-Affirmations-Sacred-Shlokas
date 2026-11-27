@@ -43,8 +43,9 @@ function pranaServiceWorker(): Plugin {
     generateBundle(_options, bundle) {
       const built = Object.keys(bundle).filter(f => /\.(js|css|woff2|html)$/.test(f) && f !== 'sw.js');
       const statics = publicFiles(path.join(root, 'public')).filter(f => !f.startsWith('images/'));
-      // The page itself is always needed to open offline
-      const urls = [...new Set(['index.html', ...built, ...statics])].sort().map(f => (f === 'index.html' ? '/index.html' : `/${f}`));
+      // The page itself is always needed to open offline. It is saved as `/` (not
+      // `/index.html`) because static hosts such as Cloudflare Pages redirect /index.html to /.
+      const urls = ['/', ...[...new Set([...built, ...statics])].filter(f => f !== 'index.html').sort().map(f => `/${f}`)];
       const template = readFileSync(path.join(root, 'pwa', 'sw.template.js'), 'utf8');
       const version = createHash('sha256').update(urls.join('|')).update(template).digest('hex').slice(0, 12);
       this.emitFile({
