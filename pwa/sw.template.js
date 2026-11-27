@@ -75,7 +75,7 @@ async function cacheUrls(urls) {
       const url = new URL(raw, self.location.origin);
       if (!isCacheable(url) || (await caches.match(url.href))) continue;
       const res = await fetch(url.href);
-      if (res.ok) await cache.put(url.href, res);
+      if (res.ok && !isPageInsteadOfFile(new Request(url.href), res)) await cache.put(url.href, res);
     } catch {
       /* best effort */
     }
@@ -124,11 +124,20 @@ async function networkFirstPage(request) {
   }
 }
 
+/**
+ * Static hosts answer a missing file with the app page (status 200). Never save that
+ * page under a script, style or font address, or it would break the app for good.
+ */
+function isPageInsteadOfFile(request, res) {
+  const type = res.headers.get('Content-Type') || '';
+  return type.includes('text/html') && !new URL(request.url).pathname.endsWith('.html');
+}
+
 async function cacheFirst(request) {
   const cached = await caches.match(request);
   if (cached) return cached;
   const res = await fetch(request);
-  if (res.ok) {
+  if (res.ok && !isPageInsteadOfFile(request, res)) {
     const cache = await caches.open(RUNTIME);
     await cache.put(request, res.clone());
     trimRuntime();
@@ -140,7 +149,7 @@ async function staleWhileRevalidate(request, event) {
   const cached = await caches.match(request);
   const refresh = fetch(request)
     .then(async res => {
-      if (res.ok) {
+      if (res.ok && !isPageInsteadOfFile(request, res)) {
         const cache = await caches.open(RUNTIME);
         await cache.put(request, res.clone());
         trimRuntime();

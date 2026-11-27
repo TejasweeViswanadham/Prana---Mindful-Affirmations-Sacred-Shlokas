@@ -34,6 +34,11 @@ app.use(
     },
   })
 );
+// Missing built files and unknown API routes get a real 404. Sending the page instead
+// would let the offline cache store HTML under a script's address.
+app.use(['/assets', '/api'], (_req, res) => {
+  res.status(404).type('text/plain').send('Not found');
+});
 app.get(/.*/, (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(dist, 'index.html'));

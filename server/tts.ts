@@ -111,6 +111,8 @@ export interface CloudVoice {
 }
 
 const voiceCache = new Map<string, Promise<CloudVoice[]>>();
+/** After a failed catalogue request, wait this long before asking Google again */
+const VOICE_RETRY_MS = 5 * 60_000;
 
 export function listVoices(lang: TtsLang): Promise<CloudVoice[]> {
   const ai = getClient();
@@ -131,7 +133,8 @@ export function listVoices(lang: TtsLang): Promise<CloudVoice[]> {
           }));
       } catch (err) {
         console.warn(`[tts] voice catalogue unavailable for ${code}:`, (err as Error).message);
-        voiceCache.delete(code); // retry next time
+        // Retry later, not on every status request (each one would call Google again)
+        setTimeout(() => voiceCache.delete(code), VOICE_RETRY_MS).unref?.();
         return [];
       }
     })();
@@ -395,9 +398,18 @@ export function ttsMiddleware() {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Accel-Buffering', 'no'); // don't let proxies buffer the stream
         if (!first.done) res.write(first.value);
+        // Visitor left (stopped, closed the tab): stop reading Gemini's stream so the rest
+        // isn't generated and paid for. Leaving the loop closes the upstream stream.
+        let gone = false;
+        res.on('close', () => {
+          gone = true;
+        });
         try {
-          for await (const chunk of chunks) res.write(chunk);
-          res.end();
+          for await (const chunk of chunks) {
+            if (gone) break;
+            res.write(chunk);
+          }
+          if (!gone) res.end();
         } catch (err) {
           console.error('[tts] stream interrupted:', (err as Error).message);
           res.destroy(err as Error); // client sees a broken stream and keeps what it got
