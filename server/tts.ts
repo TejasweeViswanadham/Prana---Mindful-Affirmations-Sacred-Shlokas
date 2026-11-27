@@ -341,7 +341,9 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 /** Who is calling, for the per-visitor limit. Proxy headers are trusted only when TRUST_PROXY=1. */
 function clientId(req: IncomingMessage): string {
   if (process.env.TRUST_PROXY === '1') {
-    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    // Proxies (Cloud Run, nginx) append the real client address at the end; earlier
+    // entries come from the caller and can be faked to dodge the per-visitor limit.
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',').pop()?.trim();
     if (fwd) return fwd;
   }
   return req.socket.remoteAddress || 'unknown';
