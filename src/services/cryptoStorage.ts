@@ -25,6 +25,9 @@ const DEVICE_KEY = 'prana-sanctuary-default-key';
 /** Older vaults were written with 100k rounds; new ones use the OWASP-recommended count. */
 const LEGACY_ITERATIONS = 100_000;
 const PBKDF2_ITERATIONS = 600_000;
+/** Iteration counts read from a vault are kept in this range, so a crafted backup file can't freeze the tab */
+const MIN_ITERATIONS = 1_000;
+const MAX_ITERATIONS = 2_000_000;
 
 export type ImportProblem = 'not-a-backup' | 'needs-passphrase' | 'wrong-passphrase';
 
@@ -253,7 +256,8 @@ export class CryptoStorageService {
     const iv = this.base64ToBuf(vault.iv);
     const ciphertext = this.base64ToBuf(vault.ciphertext);
 
-    const key = await this.deriveKey(pass, salt, vault.iterations ?? LEGACY_ITERATIONS);
+    const rounds = Number.isFinite(vault.iterations) ? (vault.iterations as number) : LEGACY_ITERATIONS;
+    const key = await this.deriveKey(pass, salt, Math.min(MAX_ITERATIONS, Math.max(MIN_ITERATIONS, Math.round(rounds))));
 
     const decryptedBuf = await window.crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: iv as unknown as BufferSource },
@@ -303,22 +307,29 @@ export class CryptoStorageService {
    * new one before anything is written, so a failure leaves the old data intact.
    */
   public async setPassphrase(newPassphrase: string): Promise<void> {
-    await this.reencryptAll(newPassphrase);
     const check = await this.encryptPayload({ ok: true }, newPassphrase);
-    localStorage.setItem(STORAGE_KEYS.PASS_CHECK, JSON.stringify(check));
-    localStorage.setItem(STORAGE_KEYS.VAULT_MODE, 'passphrase');
+    await this.reencryptAll(newPassphrase, [
+      [STORAGE_KEYS.PASS_CHECK, JSON.stringify(check)],
+      [STORAGE_KEYS.VAULT_MODE, 'passphrase'],
+    ]);
     this.currentPassphrase = newPassphrase;
   }
 
   /** Go back to the built-in device key (anyone using this browser can read entries again). */
   public async removePassphrase(): Promise<void> {
-    await this.reencryptAll(DEVICE_KEY);
-    localStorage.removeItem(STORAGE_KEYS.VAULT_MODE);
-    localStorage.removeItem(STORAGE_KEYS.PASS_CHECK);
+    await this.reencryptAll(DEVICE_KEY, [
+      [STORAGE_KEYS.VAULT_MODE, null],
+      [STORAGE_KEYS.PASS_CHECK, null],
+    ]);
     this.currentPassphrase = null;
   }
 
-  private async reencryptAll(newPassphrase: string): Promise<void> {
+  /**
+   * Re-encrypt everything with a new key, together with `extra` writes (null removes a key).
+   * All writes happen as one unit: if storage fills up partway, every key is put back as it
+   * was, so the journal never ends up half on the old key and half on the new one.
+   */
+  private async reencryptAll(newPassphrase: string, extra: Array<[string, string | null]> = []): Promise<void> {
     const current = this.activePassphrase();
     if (this.unreadable.size > 0) throw new VaultLockedError();
     const writes: Array<[string, string]> = [];
@@ -336,7 +347,24 @@ export class CryptoStorageService {
       }
     }
     writes.push([STORAGE_KEYS.CLOUD_BACKUPS, JSON.stringify(snapshots)]);
-    writes.forEach(([key, value]) => localStorage.setItem(key, value));
+    const all: Array<[string, string | null]> = [...writes, ...extra];
+    const before = all.map(([key]) => [key, localStorage.getItem(key)] as const);
+    try {
+      for (const [key, value] of all) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+    } catch (err) {
+      for (const [key, value] of before) {
+        try {
+          if (value === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, value);
+        } catch {
+          /* the old values fitted before, so this normally succeeds */
+        }
+      }
+      throw err;
+    }
   }
 
   private assertWritable(key: string) {
