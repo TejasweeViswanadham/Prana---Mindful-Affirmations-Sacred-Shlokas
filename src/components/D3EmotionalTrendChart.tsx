@@ -23,12 +23,16 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
   const [hoveredPoint, setHoveredPoint] = useState<HoveredPoint | null>(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 320 });
 
-  // Filter and sort the reflections for the selected days window
+  // The selected window: today plus the days - 1 calendar days before it (local time)
+  const windowStart = useMemo(() => d3.timeDay.offset(d3.timeDay.floor(new Date()), -(days - 1)), [days, reflections]);
+
+  // Reflections inside that window, oldest first
   const chartData = useMemo(() => {
-    return [...reflections]
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .slice(-days);
-  }, [reflections, days]);
+    const from = windowStart.getTime();
+    return reflections
+      .filter(r => typeof r.timestamp === 'number' && r.timestamp >= from)
+      .sort((a, b) => a.timestamp - b.timestamp);
+  }, [reflections, windowStart]);
 
   // Track container width changes responsively
   useEffect(() => {
@@ -101,7 +105,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
     // Scales
     const xScale = d3
       .scaleTime()
-      .domain(d3.extent(chartData, (d) => new Date(d.timestamp)) as [Date, Date])
+      .domain([windowStart, new Date(Math.max(Date.now(), chartData[chartData.length - 1].timestamp))])
       .range([0, innerWidth]);
 
     const yScale = d3
@@ -158,7 +162,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       .attr('y', avgY - 6)
       .attr('text-anchor', 'end')
       .attr('class', 'text-[10px] font-mono fill-stone-600 dark:fill-stone-400 font-medium')
-      .text(`30-Day Average: ${avgScore.toFixed(2)} / 5`);
+      .text(`${days}-Day Average: ${avgScore.toFixed(2)} / 5`);
 
     // D3 Area Generator
     const areaGenerator = d3
@@ -214,7 +218,8 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
     const [startDate, endDate] = xScale.domain();
     const spanDays = Math.max(1, d3.timeDay.count(startDate, endDate));
     const step = Math.max(1, Math.ceil(spanDays / (tickCount - 1)));
-    const tickValues = d3.range(0, spanDays + 1, step).map(i => d3.timeDay.offset(d3.timeDay.floor(startDate), i));
+    const tickValues = d3.range(0, spanDays + 1, step).map(i => d3.timeDay.offset(d3.timeDay.ceil(startDate), i))
+      .filter(d => d <= endDate);
     const xAxis = d3
       .axisBottom<Date>(xScale)
       .tickValues(tickValues)
@@ -261,7 +266,7 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
       .on('mouseleave touchend', function () {
         setHoveredPoint(null);
       });
-  }, [chartData, dimensions]);
+  }, [chartData, dimensions, windowStart, days]);
 
   return (
     <div className="space-y-4">
@@ -300,8 +305,12 @@ export const D3EmotionalTrendChart: React.FC<D3EmotionalTrendChartProps> = ({
           <div className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
             <p className="max-w-sm text-sm text-stone-600 dark:text-stone-400 bg-white/80 dark:bg-stone-900/80 rounded-xl px-4 py-3">
               {chartData.length === 0
-                ? 'Your mood trend will appear here after a couple of daily check-ins.'
-                : 'One check-in so far. Come back tomorrow to start seeing your trend.'}
+                ? reflections.length > 0
+                  ? `No check-ins in the last ${days} days. Your next one will start a new trend here.`
+                  : 'Your mood trend will appear here after a couple of daily check-ins.'
+                : reflections.length > 1
+                  ? `Only one check-in in the last ${days} days. Pick a longer range to see more.`
+                  : 'One check-in so far. Come back tomorrow to start seeing your trend.'}
             </p>
           </div>
         )}

@@ -202,9 +202,11 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
 
     const totalWords = formattedContent.split(/\s+/).filter(w => w.length > 0).length;
 
+    // One stamp for both copies, so deleting the journal entry can find its reflection
+    const stamp = Date.now();
     const journalEntry: GuidedJournalEntry = {
-      id: 'journal_3gt_' + Date.now(),
-      timestamp: Date.now(),
+      id: 'journal_3gt_' + stamp,
+      timestamp: stamp,
       date: todayStr,
       category: 'gratitude',
       promptQuestion: 'Daily Gratitude: Three Things I Am Thankful For',
@@ -223,9 +225,9 @@ export const ThreeGoodThingsForm: React.FC<ThreeGoodThingsFormProps> = ({
     if (onSaveReflection) {
       const today = activityLog.today();
       const dailyReflection: DailyReflection = {
-        id: 'ref_3gt_' + Date.now(),
+        id: 'ref_3gt_' + stamp,
         date: todayStr,
-        timestamp: Date.now(),
+        timestamp: stamp,
         moodRating,
         primaryEmotion: selectedTags[0] || 'Deep Gratitude',
         emotionTags: selectedTags,

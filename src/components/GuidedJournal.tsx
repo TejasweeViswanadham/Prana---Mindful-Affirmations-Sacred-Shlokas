@@ -110,6 +110,7 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
   const [promptIndex, setPromptIndex] = useState(0);
   const [journalContent, setJournalContent] = useState('');
   const [moodRating, setMoodRating] = useState<MoodRating>(5);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>(['Radiant', 'Peaceful']);
   const [isSpeakingPrompt, setIsSpeakingPrompt] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -440,14 +441,37 @@ export const GuidedJournal: React.FC<GuidedJournalProps> = ({
                         <span>Encrypted</span>
                       </div>
                       {onDeleteJournal && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteJournal(entry.id)}
-                          className="p-1 text-stone-400 hover:text-rose-500 rounded"
-                          title="Delete entry"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        deleteConfirmId === entry.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteJournal(entry.id);
+                                setDeleteConfirmId(null);
+                              }}
+                              className="px-2 py-1 text-[10px] font-bold rounded-lg bg-rose-600 text-white cursor-pointer hover:bg-rose-700"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmId(null)}
+                              className="px-2 py-1 text-[10px] font-medium rounded-lg text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(entry.id)}
+                            className="p-1 text-stone-400 hover:text-rose-500 rounded"
+                            title="Delete entry"
+                            aria-label="Delete entry"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>

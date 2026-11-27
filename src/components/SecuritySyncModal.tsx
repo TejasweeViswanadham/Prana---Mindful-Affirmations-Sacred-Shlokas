@@ -188,9 +188,14 @@ export const SecuritySyncModal: React.FC<SecuritySyncModalProps> = ({
 
   const handleCreateBackup = async () => {
     setIsProcessing(true);
-    await onCreateCloudSnapshot();
-    setIsProcessing(false);
-    flash('Snapshot saved in this browser.');
+    try {
+      await onCreateCloudSnapshot();
+      flash('Snapshot saved in this browser.');
+    } catch {
+      setErrorMsg('Could not save a snapshot: this browser’s storage is full. Download a backup file instead.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const passphraseForm = (

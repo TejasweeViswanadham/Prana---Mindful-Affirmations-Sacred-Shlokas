@@ -1,4 +1,4 @@
-import { DailyReflection, EncryptedVault, CloudBackupSnapshot, Affirmation, GuidedJournalEntry } from '../types';
+import { DailyReflection, EncryptedVault, CloudBackupSnapshot, Affirmation, GuidedJournalEntry, MoodRating } from '../types';
 import { Routine, cleanRoutine, loadCustomRoutines, saveCustomRoutines } from './routines';
 
 const STORAGE_KEYS = {
@@ -42,11 +42,84 @@ export interface ImportSummary {
   routines: number;
 }
 
+// ---------------------------------------------------------------------------
+// Entry clean-up: backups, snapshots and old app versions can hold entries with
+// missing or wrongly typed fields. The views assume complete entries, so every
+// entry is completed with safe defaults when it is loaded or imported.
+// ---------------------------------------------------------------------------
+
+type Loose = Record<string, unknown>;
+const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
+const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const mood = (v: unknown): MoodRating => Math.min(5, Math.max(1, Math.round(num(v, 3)))) as MoodRating;
+const isEntry = (x: unknown): x is Loose => !!x && typeof x === 'object' && typeof (x as Loose).id === 'string';
+
+function cleanReflection(x: unknown): DailyReflection | null {
+  if (!isEntry(x)) return null;
+  const timestamp = num(x.timestamp, Date.now());
+  return {
+    ...(x as unknown as DailyReflection),
+    id: x.id as string,
+    timestamp,
+    date: str(x.date, localDateKey(new Date(timestamp))),
+    moodRating: mood(x.moodRating),
+    primaryEmotion: str(x.primaryEmotion),
+    emotionTags: strList(x.emotionTags),
+    morningIntention: str(x.morningIntention),
+    gratitudeList: strList(x.gratitudeList),
+    eveningReflection: str(x.eveningReflection),
+    affirmationsListened: num(x.affirmationsListened),
+    shlokasChanted: num(x.shlokasChanted),
+    mindfulMinutes: num(x.mindfulMinutes),
+    ...(typeof x.guidedJournalNotes === 'string' ? { guidedJournalNotes: x.guidedJournalNotes } : {}),
+  };
+}
+
+function cleanJournalEntry(x: unknown): GuidedJournalEntry | null {
+  if (!isEntry(x)) return null;
+  const timestamp = num(x.timestamp, Date.now());
+  const responseContent = str(x.responseContent);
+  const things = Array.isArray(x.threeGoodThings)
+    ? x.threeGoodThings
+        .filter((t): t is Loose => !!t && typeof t === 'object' && typeof (t as Loose).thing === 'string')
+        .map(t => ({ thing: t.thing as string, ...(typeof t.why === 'string' ? { why: t.why } : {}) }))
+    : undefined;
+  return {
+    ...(x as unknown as GuidedJournalEntry),
+    id: x.id as string,
+    timestamp,
+    date: str(x.date, localDateKey(new Date(timestamp))),
+    category: str(x.category, 'peace') as GuidedJournalEntry['category'],
+    promptQuestion: str(x.promptQuestion),
+    responseContent,
+    moodRating: mood(x.moodRating),
+    tags: strList(x.tags),
+    isEncrypted: x.isEncrypted !== false,
+    wordCount: num(x.wordCount, responseContent.split(/\s+/).filter(Boolean).length),
+    ...(things ? { threeGoodThings: things } : {}),
+  };
+}
+
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function cleanList<T>(list: unknown, clean: (x: unknown) => T | null): T[] {
+  return Array.isArray(list) ? list.map(clean).filter((x): x is T => x !== null) : [];
+}
+
+/** Complete every reflection with safe defaults and drop anything that isn't one. */
+export function cleanReflections(list: unknown): DailyReflection[] {
+  return cleanList(list, cleanReflection);
+}
+
 /** Add items whose id is not there yet; existing entries are never replaced. */
-function mergeById<T extends { id: string }>(current: T[], incoming: unknown): { list: T[]; added: number } {
+function mergeById<T extends { id: string }>(current: T[], incoming: unknown, clean?: (x: unknown) => T | null): { list: T[]; added: number } {
   if (!Array.isArray(incoming)) return { list: current, added: 0 };
   const have = new Set(current.map(x => x.id));
-  const fresh = (incoming as T[]).filter(x => x && typeof x.id === 'string' && !have.has(x.id));
+  const valid = clean ? cleanList(incoming, clean) : (incoming as T[]).filter(x => x && typeof x.id === 'string');
+  const fresh = valid.filter(x => !have.has(x.id));
   return { list: [...fresh, ...current], added: fresh.length };
 }
 
@@ -287,7 +360,7 @@ export class CryptoStorageService {
 
   // Load reflections
   public async loadReflections(): Promise<DailyReflection[]> {
-    return this.loadVault<DailyReflection>(STORAGE_KEYS.VAULT);
+    return cleanReflections(await this.loadVault<unknown>(STORAGE_KEYS.VAULT));
   }
 
   // Save Guided Journal Entries encrypted
@@ -299,7 +372,7 @@ export class CryptoStorageService {
 
   // Load Guided Journal Entries
   public async loadGuidedJournals(): Promise<GuidedJournalEntry[]> {
-    return this.loadVault<GuidedJournalEntry>(STORAGE_KEYS.GUIDED_JOURNAL_VAULT);
+    return cleanList(await this.loadVault<unknown>(STORAGE_KEYS.GUIDED_JOURNAL_VAULT), cleanJournalEntry);
   }
 
   /**
@@ -362,9 +435,17 @@ export class CryptoStorageService {
     };
 
     const existing = this.loadCloudBackups();
-    const updated = [snapshot, ...existing].slice(0, 10); // Keep last 10 backups
-    localStorage.setItem(STORAGE_KEYS.CLOUD_BACKUPS, JSON.stringify(updated));
-    return snapshot;
+    // Keep the last 10 snapshots; when storage is full, drop the oldest ones until the new one fits
+    const updated = [snapshot, ...existing].slice(0, 10);
+    for (;;) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.CLOUD_BACKUPS, JSON.stringify(updated));
+        return snapshot;
+      } catch (err) {
+        if (updated.length <= 1) throw err;
+        updated.pop();
+      }
+    }
   }
 
   public loadCloudBackups(): CloudBackupSnapshot[] {
@@ -408,7 +489,7 @@ export class CryptoStorageService {
 
     if (isVault(data.vault)) {
       const incoming = await this.decryptPayload<unknown>(data.vault, key);
-      const merged = mergeById(await this.loadReflections(), incoming);
+      const merged = mergeById(await this.loadReflections(), incoming, cleanReflection);
       if (merged.added) {
         merged.list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
         await this.saveReflections(merged.list);
@@ -417,7 +498,7 @@ export class CryptoStorageService {
     }
     if (isVault(data.guidedJournalVault)) {
       const incoming = await this.decryptPayload<unknown>(data.guidedJournalVault, key);
-      const merged = mergeById(await this.loadGuidedJournals(), incoming);
+      const merged = mergeById(await this.loadGuidedJournals(), incoming, cleanJournalEntry);
       if (merged.added) {
         merged.list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
         await this.saveGuidedJournals(merged.list);

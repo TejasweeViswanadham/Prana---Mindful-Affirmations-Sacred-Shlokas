@@ -64,7 +64,7 @@ function writeStored(key: string, value: string) {
     /* storage unavailable (private mode) */
   }
 }
-import { cryptoStorage, ImportSummary } from './services/cryptoStorage';
+import { cryptoStorage, cleanReflections, ImportSummary, VaultLockedError } from './services/cryptoStorage';
 import { activityLog } from './services/activityLog';
 
 /** Play counts come from what this person actually played (0 on a fresh install). */
@@ -528,7 +528,8 @@ export default function App() {
       return true;
     } catch (err) {
       console.warn('[vault] not saved:', (err as Error).message);
-      setShowSecurityModal(true);
+      if (err instanceof VaultLockedError) setShowSecurityModal(true);
+      else alert('Could not save: this browser’s storage is full. Download a backup file from Privacy & Backup to keep your entries safe, then free up space in this browser.');
       return false;
     }
   }, []);
@@ -549,9 +550,24 @@ export default function App() {
   }, [guidedJournals, guardedWrite]);
 
   const handleDeleteGuidedJournal = useCallback(async (id: string) => {
+    const entry = guidedJournals.find(j => j.id === id);
     const updated = guidedJournals.filter(j => j.id !== id);
-    if (await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated))) setGuidedJournals(updated);
-  }, [guidedJournals, guardedWrite]);
+    if (!(await guardedWrite(() => cryptoStorage.saveGuidedJournals(updated)))) return;
+    setGuidedJournals(updated);
+
+    // Three Good Things also saved a copy into Daily Reflections; remove that too
+    if (entry && id.startsWith('journal_3gt_')) {
+      const twinId = 'ref_3gt_' + id.slice('journal_3gt_'.length);
+      const isTwin = (r: DailyReflection) =>
+        r.id === twinId ||
+        // entries saved before both copies shared one timestamp
+        (r.id.startsWith('ref_3gt_') && r.date === entry.date && r.guidedJournalNotes === entry.responseContent);
+      const remaining = reflections.filter(r => !isTwin(r));
+      if (remaining.length !== reflections.length && (await guardedWrite(() => cryptoStorage.saveReflections(remaining)))) {
+        setReflections(remaining);
+      }
+    }
+  }, [guidedJournals, reflections, guardedWrite]);
 
   // Custom affirmation creation
   const handleAddCustomAffirmation = useCallback((item: Affirmation) => {
@@ -625,8 +641,9 @@ export default function App() {
 
   const handleCreateCloudSnapshot = useCallback(async () => {
     if (cryptoStorage.isLocked()) return;
-    const snap = await cryptoStorage.createCloudBackupSnapshot(reflections);
-    setCloudSnapshots(prev => [snap, ...prev]);
+    await cryptoStorage.createCloudBackupSnapshot(reflections);
+    // Re-read: older snapshots may have been dropped to make room
+    setCloudSnapshots(cryptoStorage.loadCloudBackups());
   }, [reflections]);
 
   /** Bring back reflections from a snapshot. Entries already here are kept, so nothing written since is lost. */
@@ -641,7 +658,7 @@ export default function App() {
     }
     const current = await cryptoStorage.loadReflections();
     const have = new Set(current.map(r => r.id));
-    const missing = (Array.isArray(restored) ? restored : []).filter(r => r && typeof r.id === 'string' && !have.has(r.id));
+    const missing = cleanReflections(restored).filter(r => !have.has(r.id));
     if (missing.length === 0) {
       alert('Your journal already has every reflection in this snapshot.');
       return;
