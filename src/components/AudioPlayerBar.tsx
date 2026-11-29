@@ -23,6 +23,7 @@ import { SOUNDSCAPE_OPTIONS } from '../data/library';
 import { soundEngine, ChantScript, SpeechLang, VoiceEngine } from '../services/soundEngine';
 import { getCloudVoices, CloudVoiceOption } from '../services/cloudVoice';
 import { resolveChantLanguage } from '../services/chantBuilder';
+import { updateMediaSession } from '../services/mediaSession';
 import { SoundscapeSelector } from './SoundscapeSelector';
 import { SleepTimer } from './SleepTimer';
 
@@ -212,6 +213,21 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   };
 
   const statusLabel = isLoadingVoice ? 'Preparing voice…' : isPlaying ? 'Playing' : isPaused ? 'Paused' : null;
+
+  // Lock screen / notification / headset buttons follow the same actions as this bar
+  const mediaTitle = routineStatus
+    ? routineStatus.name
+    : (isShloka ? shloka?.title : isStotram ? stotram?.title : affirmation?.focusArea) || 'Affirmation';
+  const mediaArtist = routineStatus ? routineStatus.step : isShloka ? 'Vedic Chant' : isStotram ? 'Stotram' : 'Affirmation';
+  useEffect(() => {
+    updateMediaSession(sessionActive ? { title: mediaTitle, artist: mediaArtist } : null, {
+      onPlay: () => { if (isPaused) onTogglePlay(); },
+      onPause: () => { if (isPlaying) onTogglePlay(); },
+      onStop: () => { if (canStop) onStop(); },
+      onNext,
+      onPrev,
+    });
+  });
 
   return (
     <aside
