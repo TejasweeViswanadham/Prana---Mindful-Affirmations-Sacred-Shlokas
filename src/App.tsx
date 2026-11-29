@@ -23,12 +23,6 @@ import {
   stepLabel,
 } from './services/routines';
 import { AffirmationsView } from './components/AffirmationsView';
-import { ShlokasView } from './components/ShlokasView';
-import { FavoritesView } from './components/FavoritesView';
-import { SecuritySyncModal } from './components/SecuritySyncModal';
-import { BreathingModal } from './components/BreathingModal';
-import { CustomAffirmationModal } from './components/CustomAffirmationModal';
-import { MobileAccessModal } from './components/MobileAccessModal';
 
 import { 
   Affirmation, 
@@ -43,7 +37,6 @@ import {
 } from './types';
 import { INITIAL_AFFIRMATIONS, SACRED_SHLOKAS } from './data/library';
 import { GRAND_STOTRAS } from './data/stotras';
-import { StotrasView } from './components/StotrasView';
 import { soundEngine, PlaybackState, ChantScript, SpeechLang, VoiceEngine } from './services/soundEngine';
 import { getCloudStatus, hasSavedCloudVoice } from './services/cloudVoice';
 import { buildAffirmationSegments, buildShlokaSegments, buildStotramSegments } from './services/chantBuilder';
@@ -70,6 +63,41 @@ import { activityLog } from './services/activityLog';
 // Heavier tabs load on first visit, so the app opens faster (the offline worker still saves them)
 const DashboardView = lazy(() => import('./components/DashboardView').then(m => ({ default: m.DashboardView })));
 const StressReliefView = lazy(() => import('./components/StressReliefView').then(m => ({ default: m.StressReliefView })));
+// Screens and pop-ups that are not on the first screen load on demand, so the app opens faster
+const loadShlokas = () => import('./components/ShlokasView');
+const loadStotras = () => import('./components/StotrasView');
+const loadFavorites = () => import('./components/FavoritesView');
+const loadSecurity = () => import('./components/SecuritySyncModal');
+const loadBreathing = () => import('./components/BreathingModal');
+const loadCustom = () => import('./components/CustomAffirmationModal');
+const loadMobile = () => import('./components/MobileAccessModal');
+const ShlokasView = lazy(() => loadShlokas().then(m => ({ default: m.ShlokasView })));
+const StotrasView = lazy(() => loadStotras().then(m => ({ default: m.StotrasView })));
+const FavoritesView = lazy(() => loadFavorites().then(m => ({ default: m.FavoritesView })));
+const SecuritySyncModal = lazy(() => loadSecurity().then(m => ({ default: m.SecuritySyncModal })));
+const BreathingModal = lazy(() => loadBreathing().then(m => ({ default: m.BreathingModal })));
+const CustomAffirmationModal = lazy(() => loadCustom().then(m => ({ default: m.CustomAffirmationModal })));
+const MobileAccessModal = lazy(() => loadMobile().then(m => ({ default: m.MobileAccessModal })));
+
+// Once the first screen is up and the browser is idle, fetch the rest in the background,
+// so switching tabs or opening a pop-up later is instant even on a first visit
+if (typeof window !== 'undefined') {
+  const prefetch = () =>
+    [loadShlokas, loadStotras, loadFavorites, loadSecurity, loadBreathing, loadCustom, loadMobile,
+      () => import('./components/DashboardView'), () => import('./components/StressReliefView')]
+      .forEach(load => load().catch(() => { /* offline: loads when first opened */ }));
+  window.addEventListener('load', () => {
+    if ('requestIdleCallback' in window) requestIdleCallback(prefetch, { timeout: 4000 });
+    else setTimeout(prefetch, 2000);
+  }, { once: true });
+}
+
+/** True from the first time `open` is true: a lazy pop-up is fetched on first open, then stays mounted. */
+function useOpenedOnce(open: boolean): boolean {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened || open;
+}
 /** Play counts come from what this person actually played (0 on a fresh install). */
 function withRealPlayCounts<T extends { id: string; playCount: number }>(items: T[]): T[] {
   const counts = activityLog.playCounts();
@@ -325,6 +353,10 @@ export default function App() {
   const [showBreathingModal, setShowBreathingModal] = useState<boolean>(false);
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
   const [showMobileModal, setShowMobileModal] = useState<boolean>(false);
+  const securityOpened = useOpenedOnce(showSecurityModal);
+  const breathingOpened = useOpenedOnce(showBreathingModal);
+  const customOpened = useOpenedOnce(showCustomModal);
+  const mobileOpened = useOpenedOnce(showMobileModal);
   // First-run welcome (fresh installs only; decided before any settings are written)
   const [showWelcome, setShowWelcome] = useState<boolean>(() => shouldShowWelcome());
 
@@ -1049,8 +1081,9 @@ export default function App() {
         setSleepDimOnStart={setSleepDimOnStart}
       />
 
+      <Suspense fallback={null}>
       {/* Security & Multi-Device Cloud Sync Modal */}
-      <SecuritySyncModal
+      {securityOpened && <SecuritySyncModal
         isOpen={showSecurityModal}
         onClose={() => setShowSecurityModal(false)}
         isVaultLocked={isVaultLocked}
@@ -1064,26 +1097,27 @@ export default function App() {
         onCreateCloudSnapshot={handleCreateCloudSnapshot}
         cloudSnapshots={cloudSnapshots}
         onRestoreSnapshot={handleRestoreSnapshot}
-      />
+      />}
 
       {/* Guided Pranayama Breathing Modal */}
-      <BreathingModal
+      {breathingOpened && <BreathingModal
         isOpen={showBreathingModal}
         onClose={() => setShowBreathingModal(false)}
-      />
+      />}
 
       {/* Custom Personal Affirmation Creator */}
-      <CustomAffirmationModal
+      {customOpened && <CustomAffirmationModal
         isOpen={showCustomModal}
         onClose={() => setShowCustomModal(false)}
         onAddCustomAffirmation={handleAddCustomAffirmation}
-      />
+      />}
 
       {/* Mobile Share & Install Modal */}
-      <MobileAccessModal
+      {mobileOpened && <MobileAccessModal
         isOpen={showMobileModal}
         onClose={() => setShowMobileModal(false)}
-      />
+      />}
+      </Suspense>
       </div>
     </div>
   );
