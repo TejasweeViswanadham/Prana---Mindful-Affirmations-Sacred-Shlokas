@@ -159,6 +159,25 @@
   .sr-lantern-rise { animation-name: sr-fade-in; animation-direction: reverse; }
 }
 
+/* Gratitude journal: petals fall after saving; lit diyas flicker gently */
+@keyframes gj-petal-fall {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translate(var(--drift, 0px), 420px) rotate(320deg); opacity: 0; }
+}
+.gj-petal { animation-name: gj-petal-fall; animation-timing-function: ease-in; animation-fill-mode: both; }
+
+@keyframes gj-flicker {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px rgb(251 191 36 / 0.6)); }
+  50% { transform: scale(1.06); filter: drop-shadow(0 0 6px rgb(251 146 60 / 0.8)); }
+}
+.gj-flicker { animation: gj-flicker 2.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gj-petal { display: none; }
+  .gj-flicker { animation: none; filter: drop-shadow(0 0 4px rgb(251 191 36 / 0.7)); }
+}
+
 /* Hide scrollbar for clean horizontal scrollers while keeping swipe functional */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
