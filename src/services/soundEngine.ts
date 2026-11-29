@@ -702,32 +702,95 @@ class SoundEngine {
     }
   }
 
-  /** Soft, warm temple bell (inharmonic partials with a long decay). */
+  /** Short stone-hall echo for the bell, built once from decaying noise. */
+  private bellHall: ConvolverNode | null = null;
+  private getBellHall(ctx: AudioContext): ConvolverNode {
+    if (this.bellHall && this.bellHall.context === ctx) return this.bellHall;
+    const seconds = 2.8;
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    const hall = ctx.createConvolver();
+    hall.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    hall.connect(wet);
+    wet.connect(this.masterGain!);
+    this.bellHall = hall;
+    return hall;
+  }
+
+  /**
+   * Brass temple bell (ghanta): a metallic strike, a low hum, and bright
+   * inharmonic partials that ring for several seconds. Each partial is a pair of
+   * slightly detuned tones, which gives the slow "wah-wah" shimmer of a real bell.
+   */
   public ringBell() {
     this.initAudio();
     if (!this.ctx || !this.masterGain) return;
 
     const ctx = this.ctx;
-    const partials = [
-      { freq: 523.25, gain: 0.16, decay: 4.5 },
-      { freq: 1046.5 * 1.004, gain: 0.07, decay: 3.2 },
-      { freq: 1567.98 * 1.011, gain: 0.04, decay: 2.4 },
-      { freq: 2637.0, gain: 0.015, decay: 1.4 },
-    ];
     const now = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.value = 0.9;
+    bus.connect(this.masterGain);
+    bus.connect(this.getBellHall(ctx));
+
+    const base = 620; // strike note of a mid-sized brass temple bell
+    // ratio to base, level, ring time (s), beat rate between the pair (Hz)
+    const partials = [
+      { ratio: 0.5, gain: 0.05, decay: 9, beat: 0.6 }, // hum
+      { ratio: 1, gain: 0.12, decay: 8, beat: 1.3 }, // strike note
+      { ratio: 1.19, gain: 0.035, decay: 5, beat: 2.1 },
+      { ratio: 2.32, gain: 0.07, decay: 5.5, beat: 2.7 },
+      { ratio: 2.98, gain: 0.03, decay: 3.5, beat: 3.4 },
+      { ratio: 4.25, gain: 0.035, decay: 3, beat: 4.2 },
+      { ratio: 5.4, gain: 0.015, decay: 2, beat: 5.1 },
+      { ratio: 6.63, gain: 0.018, decay: 1.6, beat: 6 },
+      { ratio: 9.38, gain: 0.008, decay: 0.9, beat: 7.5 },
+    ];
+    let end = now;
     partials.forEach(p => {
-      const osc = ctx.createOscillator();
+      const f = base * p.ratio;
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(p.freq, now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(p.gain, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(p.gain, now + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
-      osc.connect(gain);
-      gain.connect(this.masterGain!);
-      osc.start(now);
-      osc.stop(now + p.decay + 0.1);
+      gain.connect(bus);
+      for (const offset of [-p.beat / 2, p.beat / 2]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f + offset, now);
+        osc.connect(gain);
+        osc.start(now);
+        osc.stop(now + p.decay + 0.1);
+      }
+      end = Math.max(end, now + p.decay + 0.1);
     });
+
+    // The clapper hitting brass: a very short, bright burst of noise
+    const strikeLen = Math.floor(ctx.sampleRate * 0.05);
+    const strikeBuf = ctx.createBuffer(1, strikeLen, ctx.sampleRate);
+    const s = strikeBuf.getChannelData(0);
+    for (let i = 0; i < strikeLen; i++) s[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / strikeLen, 4);
+    const strike = ctx.createBufferSource();
+    strike.buffer = strikeBuf;
+    const strikeFilter = ctx.createBiquadFilter();
+    strikeFilter.type = 'bandpass';
+    strikeFilter.frequency.value = 3800;
+    strikeFilter.Q.value = 1.2;
+    const strikeGain = ctx.createGain();
+    strikeGain.gain.value = 0.25;
+    strike.connect(strikeFilter);
+    strikeFilter.connect(strikeGain);
+    strikeGain.connect(bus);
+    strike.start(now);
+
+    // Free the nodes once the bell (and its echo) has faded
+    setTimeout(() => bus.disconnect(), (end - now + 3) * 1000);
   }
 
   // ---------------------------------------------------------------------------
