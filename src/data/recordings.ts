@@ -37,6 +37,20 @@ export const STOTRAM_RECORDINGS: Record<string, StotramRecording[]> = {
   stotram_shiva_tandava: [
     { youtubeId: 'ZIKzQJYKJV0', label: 'Official', title: 'Shiv Tandav Stotram (Official)' },
   ],
+  stotram_hanuman_chalisa: [
+    { youtubeId: 'AETFvQonfV8', label: 'Hariharan', title: 'Shree Hanuman Chalisa – Hariharan (T-Series Bhakti Sagar)' },
+    { youtubeId: '17ZHT4WbSfw', label: 'Hariharan (with lyrics)', title: 'Hanuman Chalisa – Hariharan, Hindi & English Lyrics (T-Series Bhakti Sagar)' },
+  ],
+  stotram_lingashtakam: [
+    { youtubeId: '3G3e1UCK-5w', label: 'S.P. Balasubrahmanyam', title: 'Lingashtakam – S.P. Balasubrahmaniam (Shiva Roopa Darshan)' },
+  ],
+  stotram_vishnu_sahasranamam: [
+    { youtubeId: 'ATflA6WOy0I', label: 'M.S. Subbulakshmi', title: 'Vishnu Sahasranamam – M.S. Subbulakshmi' },
+  ],
+  stotram_ganesha_pancharatnam: [
+    { youtubeId: 'bgnEJM0C1Cg', label: 'Rajshri Soul', title: 'Mudakaratha Modakam | Ganesha Pancharatnam – Rajshri Soul' },
+    { youtubeId: 'kJVdjMaObtA', label: 'Om Voices Junior', title: 'Ganesha Pancharatnam – Om Voices Junior' },
+  ],
 };
 
 /** Search links for people who prefer their own music app. */
